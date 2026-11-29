@@ -65,3 +65,8 @@ and tube length exist, calibrate `VENT_PRESSURE_MIN_STEP` (now 10,000) from real
 PlatformIO. Nothing needed lives outside git except: the serial captures (`captures/recharge*.txt`, git-ignored) and Claude's
 local memory. To flash from there, the boards must be plugged in (check the COM ports: controller = Waveshare, node =
 USB serial number F8:5B:1B:BF:3F:EC). Host sim needs `pio pkg install -g --tool "platformio/toolchain-gccmingw32"`.
+
+## Also on GitHub (added 2026-11-25 evening from another session)
+`docs/HARDWARE_MIGRATION_NOTES.md`: planning notes only (nothing built or bench-validated). Candidate: Waveshare
+ESP32-S3-ETH-8DI-8RO (standard Ethernet) as the sole controller with sensors wired directly and a separate display.
+Remember: K1 is not a bad relay, it is the CH422G/XL9535 bus conflict on the current Waveshare display board.
