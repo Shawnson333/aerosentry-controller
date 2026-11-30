@@ -16,6 +16,10 @@ from serial.tools import list_ports
 
 ROOT = Path(__file__).resolve().parents[1] / "web"
 PORT = 8080
+# The radio bridge Heltec's USB serial number is its MAC (REMOTE_BRIDGE_MAC in include/config.h).
+# Only this port is ever opened: opening the controller's or sensor node's port can reset it.
+BRIDGE_SERIAL = "10:BD:A3:5A:7C:94"
+RECONNECT_S = 2.0
 # The controller sends STATUS every 2 s. Older than this, the page says the
 # values are stale instead of showing an old mode as if it were current.
 STATUS_STALE_S = 6.0
@@ -115,17 +119,36 @@ def parse_line(line):
         apply_ack(fields)
 
 
+def drop_link(reason):
+    global link
+    with port_lock:
+        if link is not None:
+            try:
+                link.close()
+            except serial.SerialException:
+                pass
+            link = None
+            print(f"Heltec link lost ({reason}). Waiting for it to come back...")
+
+
 def reader():
+    global link
     while True:
         with port_lock:
             current = link
         if current is None:
-            time.sleep(0.2)
-            continue
+            found = find_heltec()
+            if found is None:
+                time.sleep(RECONNECT_S)
+                continue
+            with port_lock:
+                link = found
+            current = found
         try:
             raw = current.readline()
-        except serial.SerialException:
-            time.sleep(0.5)
+        except (serial.SerialException, OSError) as error:
+            drop_link(error)
+            time.sleep(RECONNECT_S)
             continue
         if not raw:
             continue
@@ -137,21 +160,15 @@ def reader():
 
 def find_heltec():
     for item in list_ports.comports():
-        try:
-            probe = serial.Serial(item.device, 115200, timeout=0.2)
-        except serial.SerialException:
+        if (item.serial_number or "").upper() != BRIDGE_SERIAL:
             continue
-        deadline = time.monotonic() + 2.5
-        seen = ""
-        while time.monotonic() < deadline:
-            chunk = probe.read(probe.in_waiting or 1)
-            if chunk:
-                seen += chunk.decode("utf-8", errors="replace")
-                if "sent beacon" in seen or "Heltec V4.3" in seen:
-                    probe.timeout = 0.3
-                    print(f"Heltec link on {item.device}")
-                    return probe
-        probe.close()
+        try:
+            port = serial.Serial(item.device, 115200, timeout=0.3)
+        except serial.SerialException as error:
+            print(f"Heltec on {item.device} could not be opened: {error}")
+            return None
+        print(f"Heltec link on {item.device}")
+        return port
     return None
 
 
@@ -162,7 +179,10 @@ def send_command(name, on_min, off_hr, target, auto_recharge):
             return {"ok": False, "accepted": False, "text": "Heltec serial port is not open."}
         seq = next_seq
         next_seq += 1
-        link.write(f"CMD {seq} {name} {on_min} {off_hr} {target} {auto_recharge}\n".encode("ascii"))
+        try:
+            link.write(f"CMD {seq} {name} {on_min} {off_hr} {target} {auto_recharge}\n".encode("ascii"))
+        except (serial.SerialException, OSError):
+            return {"ok": False, "accepted": False, "text": "Heltec serial port failed. Reconnecting."}
     deadline = time.monotonic() + 3.0
     while time.monotonic() < deadline:
         with status_lock:
@@ -276,11 +296,9 @@ def serve(host):
 
 
 def main():
-    global link
-    print("Looking for the Heltec beacon...")
-    link = find_heltec()
-    if link is None:
-        print("Heltec not found. The page will still open, but commands cannot be sent.")
+    print(f"Looking for the radio bridge Heltec (USB serial {BRIDGE_SERIAL})...")
+    if not any((item.serial_number or "").upper() == BRIDGE_SERIAL for item in list_ports.comports()):
+        print("Heltec not plugged in. The page opens now and the link connects when it appears.")
     threading.Thread(target=reader, daemon=True).start()
     private = tailscale_ip()
     if private:
