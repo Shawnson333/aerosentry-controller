@@ -527,7 +527,7 @@ static void testAutoRechargeBlocked() {
 }
 
 static void testRemoteStop() {
-    reset("Remote STOP from the bridge: stop S02 with an on-screen message");
+    reset("Remote STOP from the bridge: stop S02, back to Idle with no message");
     Plant p;
     runFor(p, 5000);
     EXPECT(stateMachine.command(Command::START_PURGE), "purge start refused");
@@ -542,7 +542,7 @@ static void testRemoteStop() {
     EXPECT(idle(), "purge still running");
     EXPECT(logHas("Stop: S02 REMOTE_STOP"), "no S02 stop");
     std::string m = takeMessage();
-    EXPECT(m.find("remote page") != std::string::npos, "message: %s", m.c_str());
+    EXPECT(m.empty(), "a remote stop left a message: %s", m.c_str());
 }
 
 static void testFailureDuringSafetyCheck() {

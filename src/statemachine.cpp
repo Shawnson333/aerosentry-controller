@@ -616,8 +616,10 @@ void StateMachine::stopWith(StopReason reason, const char* detail, bool afterCoo
         Serial.println(F("Recharge ended - valve closed loop"));
         probeCareRechargeEnded();
     }
-    if (reason == StopReason::USER) {
-        _stopMessage = nullptr;  // The operator pressed Stop; nothing to explain.
+    if (reason == StopReason::USER || reason == StopReason::USER_REMOTE) {
+        // Stop on the screen or the remote page: back to Idle, nothing to explain (user, 2026-11-29).
+        // The log line still says S01 or S02.
+        _stopMessage = nullptr;
     } else {
         formatStopMessage(_stopText, sizeof(_stopText), reason, oldMode, detail, afterCooldown);
         _stopMessage = _stopText;

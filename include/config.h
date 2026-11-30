@@ -96,6 +96,10 @@
 #define REMOTE_BRIDGE_MAC           {0x10, 0xBD, 0xA3, 0x5A, 0x7C, 0x94}
 #define REMOTE_REQUIRE_BRIDGE_MAC   1
 #define REMOTE_RECHARGE_ALLOWED     0
+/* Status to the bridge (user, 2026-11-29): readings every 10 s; a change of mode, outputs, valve,
+   running, relay board or Auto Recharge goes out at once. Sensor validity rides the 10 s cadence;
+   the bridge decides when a missing sensor is a real loss. */
+#define REMOTE_STATUS_INTERVAL_MS   10000UL
 
 /* --- Safety / cycle timing (best guesses; tune after testing) --- */
 #define SAT_LIMIT_RH            40.0f   // To-Engine RH hard-stop (%). Not used in Recharge.

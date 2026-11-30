@@ -33,6 +33,7 @@ static bool peerKnown = false;
 static bool peerAdded = false;
 static uint16_t statusSequence = 0;
 static uint32_t lastStatusMs = 0;
+static uint32_t lastStatusKey = 0xFFFFFFFFUL;  // statusKey() of the last status sent
 
 static const uint8_t BRIDGE_MAC[6] = REMOTE_BRIDGE_MAC;
 
@@ -73,8 +74,8 @@ static void sendPacket(const uint8_t *data, size_t length) {
     esp_now_send(peerMac, data, length);
 }
 
-static void sendStatus() {
-    LinkStatus status = {};
+static void buildStatus(LinkStatus &status) {
+    status = {};
     status.magic = AEROSENTRY_LINK_MAGIC;
     status.kind = LINK_KIND_STATUS;
     status.mode = (uint8_t)stateMachine.mode();
@@ -101,9 +102,22 @@ static void sendStatus() {
     }
     const float chip = stateMachine.chipTempC();
     status.chipCTimes10 = (chip == chip) ? (int16_t)(chip * 10.0f) : -1;
+}
+
+// Everything in a status except the readings and sensor validity (REMOTE_STATUS_INTERVAL_MS).
+static uint32_t statusKey(const LinkStatus &status) {
+    const uint8_t sensorFlags = LINK_FLAG_TO | LINK_FLAG_FROM | LINK_FLAG_CHAMBER;
+    return ((uint32_t)status.mode << 16) | ((uint32_t)status.flags2 << 8) |
+           (uint8_t)(status.flags & ~sensorFlags);
+}
+
+static void sendStatus() {
+    LinkStatus status;
+    buildStatus(status);
     status.sequence = statusSequence++;
     sendPacket((const uint8_t *)&status, sizeof(status));
     lastStatusMs = millis();
+    lastStatusKey = statusKey(status);
 }
 
 static uint8_t clampByte(uint8_t value, uint8_t low, uint8_t high) {
@@ -230,6 +244,13 @@ void radioLinkUpdate() {
                       strangerMac[0], strangerMac[1], strangerMac[2], strangerMac[3], strangerMac[4],
                       strangerMac[5], (unsigned long)ignored);
     }
-    if (haveCommand) applyCommand(command, fromBridge, mac);
-    else if (peerKnown && millis() - lastStatusMs >= 2000UL) sendStatus();
+    if (haveCommand) {
+        applyCommand(command, fromBridge, mac);
+    } else if (peerKnown) {
+        LinkStatus status;
+        buildStatus(status);
+        if (statusKey(status) != lastStatusKey || millis() - lastStatusMs >= REMOTE_STATUS_INTERVAL_MS) {
+            sendStatus();
+        }
+    }
 }

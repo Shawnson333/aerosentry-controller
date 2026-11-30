@@ -20,7 +20,7 @@ was cooled first".
 | Code | Name | When | What the controller does | What to check |
 |---|---|---|---|---|
 | S01 | USER_STOP | Stop pressed on the screen | Everything off, valves closed. No message. | |
-| S02 | REMOTE_STOP | Stop from the phone page (any sender is accepted) | Everything off. Message on the screen so someone at the unit knows why. | |
+| S02 | REMOTE_STOP | Stop from the phone page (any sender is accepted) | Everything off, valves closed. No message, same as S01 (user, 2026-11-29); the log line says S02. | |
 | S03 | SATURATED | To-Engine above 40% for 30 s with the pump on (Purge, Manual, Auto) | Everything off. With Auto Recharge armed it starts a recharge instead; if a recharge sensor is missing it stops and says so. | Run a Recharge. |
 | S04 | SENSOR_NODE_SILENT | No packets from the sensor node for 30 s | Purge and dryers: stop. Recharge: failure cool down, pump off (no pressure to confirm it). | Sensor node power, antenna, USB cable. |
 | S05 | TO_ENGINE_LOST | No valid To-Engine reading for 30 s | Same as S04. In recharge the cool down still pulses if vent pressure is present. | To-Engine probe and cable. |

@@ -5,6 +5,10 @@
 #include <WiFi.h>
 #include <esp_now.h>
 #include <esp_wifi.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/queue.h>
+#include <stdarg.h>
+#include <stdio.h>
 #include <string.h>
 #include "link_beacon.h"
 #include "link_packet.h"
@@ -14,6 +18,24 @@ static bool radioReady = false;
 static uint32_t beaconNumber = 0;
 static char line[96];
 static size_t lineLen = 0;
+
+/* Lines from the radio callback are queued and printed whole by loop(). Printing them piece by
+   piece from the radio task spliced them with loop() output: on 2026-11-29 about one STATUS line
+   in seven reached the bridge torn, and the page showed sensors going offline. */
+struct OutLine {
+    char text[224];
+};
+static QueueHandle_t lineQueue = nullptr;
+static volatile uint32_t linesLost = 0;
+
+static void queueLine(const char *format, ...) {
+    OutLine out;
+    va_list args;
+    va_start(args, format);
+    vsnprintf(out.text, sizeof(out.text), format, args);
+    va_end(args);
+    if (lineQueue == nullptr || xQueueSend(lineQueue, &out, 0) != pdTRUE) linesLost++;
+}
 
 static bool radioBegin() {
     WiFi.mode(WIFI_STA);
@@ -50,20 +72,14 @@ static const char *commandName(uint8_t command) {
     }
 }
 
-static void printTenths(int16_t value) {
-    if (value < 0) {
-        Serial.print('-');
-        return;
-    }
-    Serial.printf("%d.%d", value / 10, value % 10);
+static void formatTenths(char *out, size_t size, int16_t value) {
+    if (value < 0) snprintf(out, size, "-");
+    else snprintf(out, size, "%d.%d", value / 10, value % 10);
 }
 
-static void printCenti(int16_t value) {
-    if (value < 0) {
-        Serial.print('-');
-        return;
-    }
-    Serial.printf("%d.%02d", value / 100, value % 100);
+static void formatCenti(char *out, size_t size, int16_t value) {
+    if (value < 0) snprintf(out, size, "-");
+    else snprintf(out, size, "%d.%02d", value / 100, value % 100);
 }
 
 static void onReceive(const uint8_t *mac, const uint8_t *data, int len) {
@@ -73,33 +89,32 @@ static void onReceive(const uint8_t *mac, const uint8_t *data, int len) {
         LinkAck ack;
         memcpy(&ack, data, sizeof(ack));
         ack.text[sizeof(ack.text) - 1] = '\0';
-        Serial.printf("ACK seq=%u cmd=%s accepted=%u text=%s\n",
-                      ack.sequence, commandName(ack.command), ack.accepted, ack.text);
+        queueLine("ACK seq=%u cmd=%s accepted=%u text=%s",
+                  ack.sequence, commandName(ack.command), ack.accepted, ack.text);
         return;
     }
     if (data[1] == LINK_KIND_STATUS && len == (int)sizeof(LinkStatus)) {
         LinkStatus status;
         memcpy(&status, data, sizeof(status));
-        Serial.printf("STATUS mode=%s running=%u relays=%u toValid=%u fromValid=%u chamberValid=%u valve=%u autoRecharge=%u toRh=",
-                      modeName(status.mode),
-                      (status.flags & LINK_FLAG_RUNNING) ? 1 : 0,
-                      (status.flags & LINK_FLAG_RELAYS) ? 1 : 0,
-                      (status.flags & LINK_FLAG_TO) ? 1 : 0,
-                      (status.flags & LINK_FLAG_FROM) ? 1 : 0,
-                      (status.flags & LINK_FLAG_CHAMBER) ? 1 : 0,
-                      (status.flags2 & (LINK_FLAG_VALVE >> 8)) ? 1 : 0,
-                      (status.flags2 & (LINK_FLAG_AUTO_RECHARGE >> 8)) ? 1 : 0);
-        printCenti(status.toRhCenti);
-        Serial.print(F(" fromRh="));
-        printCenti(status.fromRhCenti);
-        Serial.print(F(" chamberF="));
-        printTenths(status.chamberFTimes10);
-        Serial.print(F(" chipC="));
-        printTenths(status.chipCTimes10);
-        Serial.printf(" pump=%u heat=%u fan=%u\n",
-                      (status.flags & LINK_FLAG_PUMP) ? 1 : 0,
-                      (status.flags & LINK_FLAG_HEATER) ? 1 : 0,
-                      (status.flags & LINK_FLAG_FAN) ? 1 : 0);
+        char toRh[12], fromRh[12], chamberF[12], chipC[12];
+        formatCenti(toRh, sizeof(toRh), status.toRhCenti);
+        formatCenti(fromRh, sizeof(fromRh), status.fromRhCenti);
+        formatTenths(chamberF, sizeof(chamberF), status.chamberFTimes10);
+        formatTenths(chipC, sizeof(chipC), status.chipCTimes10);
+        queueLine("STATUS mode=%s running=%u relays=%u toValid=%u fromValid=%u chamberValid=%u valve=%u "
+                  "autoRecharge=%u toRh=%s fromRh=%s chamberF=%s chipC=%s pump=%u heat=%u fan=%u",
+                  modeName(status.mode),
+                  (status.flags & LINK_FLAG_RUNNING) ? 1 : 0,
+                  (status.flags & LINK_FLAG_RELAYS) ? 1 : 0,
+                  (status.flags & LINK_FLAG_TO) ? 1 : 0,
+                  (status.flags & LINK_FLAG_FROM) ? 1 : 0,
+                  (status.flags & LINK_FLAG_CHAMBER) ? 1 : 0,
+                  (status.flags2 & (LINK_FLAG_VALVE >> 8)) ? 1 : 0,
+                  (status.flags2 & (LINK_FLAG_AUTO_RECHARGE >> 8)) ? 1 : 0,
+                  toRh, fromRh, chamberF, chipC,
+                  (status.flags & LINK_FLAG_PUMP) ? 1 : 0,
+                  (status.flags & LINK_FLAG_HEATER) ? 1 : 0,
+                  (status.flags & LINK_FLAG_FAN) ? 1 : 0);
     }
 }
 
@@ -157,6 +172,7 @@ static void readSerial() {
 void setup() {
     Serial.begin(115200);
     delay(800);
+    lineQueue = xQueueCreate(8, sizeof(OutLine));
     Serial.println(F("\n=== AeroSentry Heltec V4.3 link ==="));
     Serial.println(F("USB stands in for the home station. No relays on this board."));
     radioReady = radioBegin();
@@ -169,6 +185,14 @@ void setup() {
 
 void loop() {
     readSerial();
+    OutLine out;
+    while (lineQueue != nullptr && xQueueReceive(lineQueue, &out, 0) == pdTRUE) Serial.println(out.text);
+    static uint32_t linesLostReported = 0;
+    if (linesLost != linesLostReported) {
+        linesLostReported = linesLost;
+        Serial.print(F("Radio lines lost (queue full): "));
+        Serial.println((unsigned long)linesLostReported);
+    }
     if (!radioReady) {
         delay(200);
         return;
@@ -182,9 +206,10 @@ void loop() {
         beacon.sequence = beaconNumber++;
         const uint8_t broadcast[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
         const esp_err_t result = esp_now_send(broadcast, (const uint8_t *)&beacon, sizeof(beacon));
-        Serial.printf("sent beacon %lu %s\n",
-                      (unsigned long)beacon.sequence,
-                      result == ESP_OK ? "ok" : "failed");
+        if (result != ESP_OK) {  // only failures: a line every second buried the status lines
+            Serial.print(F("Beacon send failed, number "));
+            Serial.println((unsigned long)beacon.sequence);
+        }
     }
 }
 

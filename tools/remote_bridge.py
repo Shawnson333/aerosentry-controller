@@ -33,6 +33,8 @@ NUMBERS_EVERY_S = 10.0  # readings published at most this often
 SENSOR_LOSS_S = 15.0    # no valid reading this long = the sensor is shown offline
 LINK_LOST_S = 25.0      # no clean STATUS this long = link lost (the controller sends every 2-10 s)
 LONG_POLL_S = 25.0      # a page request waits this long for news, then gets the current state
+ACK_WAIT_S = 3.0        # wait this long for the controller to acknowledge a command
+STOP_TRIES = 3          # the Heltec broadcasts commands (no radio retry); STOP is resent, a repeat is harmless
 
 STATUS_FLAGS = ("running", "relays", "toValid", "fromValid", "chamberValid", "valve",
                 "autoRecharge", "pump", "heat", "fan")
@@ -255,18 +257,35 @@ def find_heltec():
 
 
 def send_command(name, on_min, off_hr, target, auto_recharge):
+    tries = STOP_TRIES if name == "STOP" else 1
+    for attempt in range(1, tries + 1):
+        result = send_once(name, on_min, off_hr, target, auto_recharge)
+        if result["ok"] or result.get("final"):
+            break
+        print(f"No acknowledgement for {name} (try {attempt} of {tries})")
+    result.pop("final", None)
+    if not result["ok"]:
+        # Never leave an older reply on the page as if it answered this command.
+        with status_lock:
+            status["accepted"] = False
+            status["lastReply"] = f"{name}: {result['text']} Check the mode before trying again."
+            publish()
+    return result
+
+
+def send_once(name, on_min, off_hr, target, auto_recharge):
     global next_seq
     with port_lock:
         if link is None:
-            return {"ok": False, "accepted": False, "text": "Heltec serial port is not open."}
+            return {"ok": False, "final": True, "accepted": False, "text": "Heltec serial port is not open."}
         seq = next_seq
         next_seq += 1
         try:
             link.write(f"CMD {seq} {name} {on_min} {off_hr} {target} {auto_recharge}\n".encode("ascii"))
         except (serial.SerialException, OSError):
-            return {"ok": False, "accepted": False, "text": "Heltec serial port failed. Reconnecting."}
+            return {"ok": False, "final": True, "accepted": False, "text": "Heltec serial port failed. Reconnecting."}
     with status_lock:
-        if status_lock.wait_for(lambda: status.get("ackSeq") == seq, timeout=3.0):
+        if status_lock.wait_for(lambda: status.get("ackSeq") == seq, timeout=ACK_WAIT_S):
             return {"ok": True, "accepted": status["accepted"], "text": status["lastReply"]}
     return {"ok": False, "accepted": False, "text": "No acknowledgement from the Waveshare."}
 
