@@ -1,29 +1,46 @@
 """Local stand-in for the future home computer.
 
 Serves the remote page and talks to the Heltec over USB. The Heltec forwards
-commands to the Waveshare on ESP-NOW. Bind is localhost only.
+commands to the Waveshare on ESP-NOW. Bind is localhost and Tailscale only.
+
+What the page sees (user decision 2026-11-29):
+- Only complete, well-formed STATUS lines count. A torn or garbled line is dropped,
+  never shown as a sensor going offline.
+- Readings are published at most every NUMBERS_EVERY_S. Mode, outputs, valve,
+  Auto Recharge, command replies, a confirmed sensor loss and a lost link are
+  published at once.
+- A sensor shows offline only after SENSOR_LOSS_S with no valid reading. Until
+  then the last good value stays on the page.
+- The page waits for the next publish (long poll) instead of asking every second.
 """
 import json
-import re
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 import serial
 from serial.tools import list_ports
 
 ROOT = Path(__file__).resolve().parents[1] / "web"
 PORT = 8080
-# The radio bridge Heltec's USB serial number is its MAC (REMOTE_BRIDGE_MAC in include/config.h).
-# Only this port is ever opened: opening the controller's or sensor node's port can reset it.
+# USB serial number of the radio bridge Heltec = its MAC (REMOTE_BRIDGE_MAC in include/config.h).
+# Only this port is ever opened: opening the controller or sensor node port can reset that board.
 BRIDGE_SERIAL = "10:BD:A3:5A:7C:94"
 RECONNECT_S = 2.0
-# The controller sends STATUS every 2 s. Older than this, the page says the
-# values are stale instead of showing an old mode as if it were current.
-STATUS_STALE_S = 6.0
+NUMBERS_EVERY_S = 10.0  # readings published at most this often
+SENSOR_LOSS_S = 15.0    # no valid reading this long = the sensor is shown offline
+LINK_LOST_S = 25.0      # no clean STATUS this long = link lost (the controller sends every 2-10 s)
+LONG_POLL_S = 25.0      # a page request waits this long for news, then gets the current state
 
+STATUS_FLAGS = ("running", "relays", "toValid", "fromValid", "chamberValid", "valve",
+                "autoRecharge", "pump", "heat", "fan")
+STATUS_NUMBERS = ("toRh", "fromRh", "chamberF", "chipC")
+EVENT_KEYS = ("mode", "running", "relays", "valve", "autoRecharge", "pump", "heat", "fan")
+SENSORS = (("toValid", "toRh"), ("fromValid", "fromRh"), ("chamberValid", "chamberF"))
+
+# The published state: what the page gets. Guarded by status_lock.
 status = {
     "connected": False,
     "radio": False,
@@ -44,69 +61,115 @@ status = {
     "fan": False,
     "lastReply": "No command has been sent.",
     "accepted": None,
+    "linkNote": "Waiting for the radio bridge Heltec.",
 }
-status_lock = threading.Lock()
+status_lock = threading.Condition()
 port_lock = threading.Lock()
 link = None
 next_seq = 1
-last_status_at = None  # time.monotonic() of the last STATUS line
+version = 0
+last_status_at = None    # time.monotonic() of the last clean STATUS line
+last_numbers_at = 0.0    # when readings were last published
+dropped_lines = 0
+latest = {}              # last clean STATUS, not yet published
+sensor_good_at = {}      # valid key -> time of its last valid reading
 
 
-def parse_number(text):
-    if text is None or text == "-" or text == "":
+def publish():
+    """Caller holds status_lock."""
+    global version
+    version += 1
+    status_lock.notify_all()
+
+
+def parse_status(line):
+    """Fields of a complete STATUS line, or None if it is torn or garbled."""
+    if not line.startswith("STATUS mode="):
         return None
-    try:
-        return float(text)
-    except ValueError:
+    cut = line.find(" running=")
+    if cut < 0:
         return None
+    fields = {"mode": line[len("STATUS mode="):cut]}
+    for part in line[cut + 1:].split(" "):
+        key, sep, value = part.partition("=")
+        if not sep or key in fields:
+            return None
+        fields[key] = value
+    if set(fields) != {"mode", *STATUS_FLAGS, *STATUS_NUMBERS}:
+        return None
+    for key in STATUS_FLAGS:
+        if fields[key] not in ("0", "1"):
+            return None
+        fields[key] = fields[key] == "1"
+    for key in STATUS_NUMBERS:
+        if fields[key] == "-":
+            fields[key] = None
+            continue
+        try:
+            fields[key] = float(fields[key])
+        except ValueError:
+            return None
+    # A sensor flagged valid must carry a value.
+    for valid_key, number_key in SENSORS:
+        if fields[valid_key] and fields[number_key] is None:
+            return None
+    return fields
 
 
 def apply_status(fields):
-    global last_status_at
+    global last_status_at, last_numbers_at
+    now = time.monotonic()
     with status_lock:
-        last_status_at = time.monotonic()
+        last_status_at = now
+        latest.update(fields)
+        event = not status["connected"]
+        for key in EVENT_KEYS:
+            if status[key] != fields[key]:
+                event = True
+        for valid_key, number_key in SENSORS:
+            if fields[valid_key]:
+                sensor_good_at[valid_key] = now
+                if not status[valid_key]:
+                    event = True  # back online
+            elif status[valid_key] and now - sensor_good_at.get(valid_key, now) >= SENSOR_LOSS_S:
+                event = True      # confirmed loss
+        if not event and now - last_numbers_at < NUMBERS_EVERY_S:
+            return
+        last_numbers_at = now
         status["connected"] = True
         status["radio"] = True
-        status["mode"] = fields.get("mode", "Unknown")
-        status["running"] = fields.get("running") == "1"
-        status["relays"] = fields.get("relays") == "1"
-        status["valve"] = fields.get("valve") == "1"
-        status["autoRecharge"] = fields.get("autoRecharge") == "1"
-        status["toValid"] = fields.get("toValid") == "1"
-        status["fromValid"] = fields.get("fromValid") == "1"
-        status["chamberValid"] = fields.get("chamberValid") == "1"
-        status["toRh"] = parse_number(fields.get("toRh", "-"))
-        status["fromRh"] = parse_number(fields.get("fromRh", "-"))
-        status["chamberF"] = parse_number(fields.get("chamberF", "-"))
-        status["chipC"] = parse_number(fields.get("chipC", "-"))
-        status["pump"] = fields.get("pump") == "1"
-        status["heat"] = fields.get("heat") == "1"
-        status["fan"] = fields.get("fan") == "1"
+        status["linkNote"] = ""
+        for key in EVENT_KEYS:
+            status[key] = latest[key]
+        status["chipC"] = latest["chipC"]
+        for valid_key, number_key in SENSORS:
+            good_at = sensor_good_at.get(valid_key)
+            online = good_at is not None and now - good_at < SENSOR_LOSS_S
+            status[valid_key] = online
+            if latest[valid_key]:
+                status[number_key] = latest[number_key]
+            elif not online:
+                status[number_key] = None
+            # else: a short gap, keep the last good value
+        publish()
 
 
 def apply_ack(fields):
     with status_lock:
-        status["connected"] = True
         status["accepted"] = fields.get("accepted") == "1"
         status["ackSeq"] = int(fields.get("seq", "0"))
         status["lastReply"] = fields.get("text", "No reply text.")
+        publish()
 
 
 def parse_line(line):
+    global dropped_lines
     if line.startswith("STATUS "):
-        fields = {}
-        # The mode can contain a space ("Dryer Manual"), so take it up to the next field.
-        mode = re.match(r"STATUS mode=(.*?) running=", line)
-        rest = line[7:]
-        if mode:
-            fields["mode"] = mode.group(1)
-            rest = line[mode.end() - len("running="):]
-        for part in rest.split():
-            if "=" in part:
-                key, value = part.split("=", 1)
-                fields.setdefault(key, value)
-        if "text" not in fields:
-            apply_status(fields)
+        fields = parse_status(line)
+        if fields is None:
+            dropped_lines += 1
+            return
+        apply_status(fields)
     elif line.startswith("ACK "):
         fields = {}
         text_at = line.find(" text=")
@@ -119,6 +182,21 @@ def parse_line(line):
         apply_ack(fields)
 
 
+def watch_link():
+    """Mark the link lost once no clean STATUS has arrived for LINK_LOST_S."""
+    while True:
+        time.sleep(1.0)
+        with status_lock:
+            if not status["connected"] or last_status_at is None:
+                continue
+            age = time.monotonic() - last_status_at
+            if age < LINK_LOST_S:
+                continue
+            status["connected"] = False
+            status["linkNote"] = "No status from the controller for %d s." % round(age)
+            publish()
+
+
 def drop_link(reason):
     global link
     with port_lock:
@@ -129,6 +207,10 @@ def drop_link(reason):
                 pass
             link = None
             print(f"Heltec link lost ({reason}). Waiting for it to come back...")
+    with status_lock:
+        status["connected"] = False
+        status["linkNote"] = "The radio bridge Heltec is unplugged from the bridge computer."
+        publish()
 
 
 def reader():
@@ -183,12 +265,9 @@ def send_command(name, on_min, off_hr, target, auto_recharge):
             link.write(f"CMD {seq} {name} {on_min} {off_hr} {target} {auto_recharge}\n".encode("ascii"))
         except (serial.SerialException, OSError):
             return {"ok": False, "accepted": False, "text": "Heltec serial port failed. Reconnecting."}
-    deadline = time.monotonic() + 3.0
-    while time.monotonic() < deadline:
-        with status_lock:
-            if status.get("ackSeq") == seq:
-                return {"ok": True, "accepted": status["accepted"], "text": status["lastReply"]}
-        time.sleep(0.05)
+    with status_lock:
+        if status_lock.wait_for(lambda: status.get("ackSeq") == seq, timeout=3.0):
+            return {"ok": True, "accepted": status["accepted"], "text": status["lastReply"]}
     return {"ok": False, "accepted": False, "text": "No acknowledgement from the Waveshare."}
 
 
@@ -200,21 +279,26 @@ class Handler(BaseHTTPRequestHandler):
         body = json.dumps(payload).encode("utf-8")
         self.send_response(code)
         self.send_header("Content-Type", "application/json")
+        self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
 
     def do_GET(self):
-        path = urlparse(self.path).path
+        url = urlparse(self.path)
+        path = url.path
         if path == "/api/status":
+            try:
+                since = int(parse_qs(url.query).get("since", ["-1"])[0])
+            except ValueError:
+                since = -1
             with status_lock:
+                # Wait only while the page is up to date. A page ahead of us (bridge restarted) gets an answer now.
+                if since == version:
+                    status_lock.wait_for(lambda: version != since, timeout=LONG_POLL_S)
                 snapshot = dict(status)
-                age = None if last_status_at is None else time.monotonic() - last_status_at
-            snapshot["statusAgeSeconds"] = None if age is None else round(age)
-            if age is not None and age > STATUS_STALE_S:
-                # Never present an old mode as current (the stale "Recharge" bug).
-                snapshot["connected"] = False
-                snapshot["mode"] = "Unknown (no status for %d s)" % round(age)
+                snapshot["version"] = version
+                snapshot["droppedLines"] = dropped_lines
             self.send_json(snapshot)
             return
         if path == "/":
@@ -291,6 +375,7 @@ def serve(host):
     except OSError as error:
         print(f"Could not listen on {host}:{PORT}: {error}")
         return
+    server.daemon_threads = True
     print(f"Open http://{host}:{PORT}/")
     server.serve_forever()
 
@@ -300,6 +385,7 @@ def main():
     if not any((item.serial_number or "").upper() == BRIDGE_SERIAL for item in list_ports.comports()):
         print("Heltec not plugged in. The page opens now and the link connects when it appears.")
     threading.Thread(target=reader, daemon=True).start()
+    threading.Thread(target=watch_link, daemon=True).start()
     private = tailscale_ip()
     if private:
         threading.Thread(target=serve, args=("127.0.0.1",), daemon=True).start()

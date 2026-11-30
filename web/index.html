@@ -44,6 +44,7 @@
         <dt>Valve</dt><dd id="valve">—</dd>
         <dt>Auto Recharge</dt><dd id="autoRecharge">—</dd>
         <dt>Last reply</dt><dd id="reply">—</dd>
+        <dt>Updated</dt><dd id="updated">—</dd>
       </dl>
     </div>
     <div class="grid">
@@ -93,23 +94,42 @@
         : "—";
       buttons.forEach(button => button.disabled = !s.connected);
       if (!s.connected) {
-        banner.textContent = s.statusAgeSeconds != null
-          ? "No status from the controller for " + s.statusAgeSeconds + " s. Values below are old."
-          : "Bridge is open, but the Heltec radio is not reporting yet.";
+        banner.textContent = (s.linkNote || "No status from the controller.") + " Values below are old.";
+        banner.className = "banner bad";
       } else if (!s.relays) {
-        banner.textContent = "Live link. Humidity stays offline until the sensor node is in range. Starts are refused while the relay board is at home.";
+        banner.textContent = "Live link. Starts are refused while the relay board is not connected.";
+        banner.className = "banner";
       } else {
-        banner.textContent = "Live link to the controller.";
+        banner.textContent = "Live link to the controller. Readings update every 10 s; changes and replies at once.";
+        banner.className = "banner";
       }
     }
+    // The bridge answers when something new is published (readings every 10 s, events at once).
+    let version = -1;
+    let updatedAt = null;
+    function tick() {
+      const el = document.getElementById("updated");
+      el.textContent = updatedAt == null ? "—" : Math.round((Date.now() - updatedAt) / 1000) + " s ago";
+    }
     async function refresh() {
-      try {
-        const response = await fetch("/api/status");
-        if (!response.ok) throw new Error("status");
-        render(await response.json());
-      } catch (error) {
-        banner.textContent = "Open http://127.0.0.1:8080 from the local bridge. The file itself cannot reach the radios.";
-        buttons.forEach(button => button.disabled = true);
+      const response = await fetch("/api/status?since=" + version);
+      if (!response.ok) throw new Error("status");
+      const s = await response.json();
+      if (s.version !== version) updatedAt = Date.now();
+      version = s.version;
+      render(s);
+      tick();
+    }
+    async function follow() {
+      for (;;) {
+        try {
+          await refresh();
+        } catch (error) {
+          banner.textContent = "Open http://127.0.0.1:8080 from the local bridge. The file itself cannot reach the radios.";
+          banner.className = "banner bad";
+          buttons.forEach(button => button.disabled = true);
+          await new Promise(done => setTimeout(done, 3000));
+        }
       }
     }
       buttons.forEach(button => button.addEventListener("click", async () => {
@@ -127,10 +147,9 @@
       const ack = await response.json();
       document.getElementById("reply").textContent = ack.text || "No reply.";
       document.getElementById("reply").className = ack.accepted ? "ok" : "bad";
-      refresh();
     }));
-    refresh();
-    setInterval(refresh, 1000);
+    follow();
+    setInterval(tick, 1000);
   </script>
 </body>
 </html>
