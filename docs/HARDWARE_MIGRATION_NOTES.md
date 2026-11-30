@@ -162,3 +162,42 @@ hardware results and long recharge tests. This is an estimate, not a promise.
 **Never flash a board or start/stop a bench test without the user's explicit
 instruction.** Do not change safety thresholds, relay mapping, or sensor
 calibration without the user's decision.
+
+## 2026-11-29: decisions and wiring plan for the 8DI-8RO
+
+Decided by the user:
+- Sensors move from the Heltec sensor node straight to the 8DI-8RO header. The working sensor node stays as it is
+  (restore point). The existing radio bridge Heltec (MAC 10:BD:A3:5A:7C:94) keeps the radio role.
+- No valve shunt. The vent pressure check covers every valve failure it could (a shunt only shows coil power).
+- New desiccant chamber: 3 in x 12 in (about 10 in usable, about 2 lb silica gel beads), 500 W mat. The plan is an
+  unlimited-time recharge on it from beads left out for weeks (worst case).
+
+Restore point: git tag `v1-beta-restore-20261129` (commit a6d69e5), flashed to the Waveshare (COM4) and sensor node
+(COM10) on 2026-11-29 23:04, hashes verified. Images and instructions in
+`Documents\AeroSentry firmware backups\2026-11-29-restore-point-v1-beta-a6d69e5`; the pre-flash images (older build,
+with saved settings) are in `...\2026-11-29-before-flash`.
+
+Header pins, from Waveshare's header image only (not checked against a schematic or with a meter):
+
+| Signal | GPIO | Header pin | Note |
+|---|---|---|---|
+| Chamber NTC | 1 | 23 | ADC1. Same divider as now: 3V3 -- NTC -- GPIO 1 -- 10k -- GND |
+| HX711 DOUT | 2 | 25 | HX711 on 3.3 V only |
+| HX711 SCK | 21 | 22 | |
+| To-Engine SHT40 SDA / SCL | 47 / 48 | 26 / 28 | SD card lines: leave the SD slot empty |
+| From-Engine SHT40 SDA / SCL | 43 / 44 | 13 / 15 | UART0 pins; the ROM prints boot text on 43 at reset |
+| Spare | 3 | 27 | ADC1, strapping pin (only matters if a JTAG eFuse is burned) |
+| 3V3 | | 9, 10, 17, 18 | |
+| GND | | 3, 6, 8, 11, 12, 19, 20 | |
+| Do not use | 0, 19, 20, 41, 42, 45 | 21, 7, 5, 14, 16, 24 | BOOT, USB, onboard I2C (relays and RTC), strapping |
+
+The two probes stay on separate wires. The ESP32-S3 has two I2C controllers and the onboard bus (41/42) uses one,
+so the firmware will share the second controller between the two probe buses (re-pin before each read).
+
+Relay order (same order as the current K2-K8; confirmed by the user 2026-11-29): RO1 pump, RO2 heater mat, RO3 case fan,
+RO4 To-Engine valve (dump), RO5 From-Engine valve (intake), RO6 AUX engine heater, RO7 AUX accessory, RO8 spare.
+Every load COM -> NO.
+
+Unverified before power-up: the board's DC input range (read the label), the relay state at power-up (TCA9554 pins
+start as inputs, expected off), and whether the Type-C port is native USB (the header image suggests it). The first
+firmware should be run with no loads connected.
