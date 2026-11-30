@@ -1,72 +1,72 @@
-# Where we left off (2026-11-25)
+# Where we left off (2026-11-29, late)
 
-Branch `v1-beta` (main is the same commit). Read this, then `README.md`, `docs/BENCH_TEST_CHECKLIST.md`
-(section 10 is new) and the last entries of `docs/PROJECT_NOTES.md`.
+Branch `v1-beta` on GitHub (main is older; not touched). Read this, then `docs/HARDWARE_MIGRATION_NOTES.md`
+(the 2026-11-29 section is the wiring plan), then the last entries of `docs/PROJECT_NOTES.md`.
 
-## State of the hardware
-- Controller (Waveshare, COM4) is flashed with the current `v1-beta` build, read back OK. It includes the Admin fix
-  (commit 783e75c): the first Admin build crashed because a format string was left with two `%s` too many.
-- Sensor node (Heltec, COM10, USB serial number = MAC F8:5B:1B:BF:3F:EC) runs packet v4. Controller and node must be
-  flashed together whenever `common/sensor_packet.h` changes.
-- Nothing from the SHT40 heater work has been seen on a real recharge yet.
+## Tomorrow: the Waveshare ESP32-S3-ETH-8DI-8RO arrives (user decision: go all in)
+- The user wires the sensors straight to the 8DI-8RO header (pin table in the migration notes, section 2026-11-29).
+  Relay order confirmed: RO1 pump, RO2 heater, RO3 fan, RO4 To-Engine valve (dump), RO5 From-Engine valve (intake),
+  RO6/RO7 AUX, RO8 spare, every load COM -> NO.
+- No firmware for the 8DI-8RO exists yet. Writing it is the job: relay driver for the TCA9554 (0x20, onboard I2C on
+  GPIO 41/42), PCF85063 RTC instead of the DS3231, sensor reading moved from the Heltec node into the controller
+  (two SHT40 buses sharing the second I2C controller by re-pinning, HX711, NTC on ADC1), probe heater logic from the
+  node (must not block STOP or the safety loop), and a decision on the display (RS485 screen later; first build can
+  run headless with serial and the remote page).
+- First flash of the new board: no loads connected. Check relay state at power-up and the DC input range on the label.
+- Unverified: header pin numbers (from the Waveshare header image only), native USB on the Type-C, SD lines 47/48 with
+  no card, GPIO 43 carries ROM boot text at reset.
+- Valve shunt dropped for good (user): the vent pressure check covers every valve failure. Remove the shunt code and
+  the checklist line when porting.
+- The existing radio bridge Heltec (10:BD:A3:5A:7C:94) keeps the radio role. A spare Heltec exists if needed.
 
-## 2026-11-25 update: vent check redesigned (committed, NOT flashed)
-- Live recharge stopped twice with S09 (steps 10,185 and 14,649). Real pulse rises were only 21,000-28,000 counts
-  (earlier runs 70,000-130,000), and the average baseline made it look worse. Cause of the weak flow is unknown:
-  check valves, tubing, pump, pressure tap.
-- New: each pulse is judged against the median of the pump-off readings from the 6 s before it. No steady reference =
-  no pump (S21 after 2 min). Rise of 500,000+ = S20 VENT_BLOCKED (the user's finger over the tube gave 1.65 million).
-  Limit is now 10,000 (user decision 2026-11-25; wrong valve ~2,000, soft silicone vent line ~21,000, old stiff line 70,000+). Sim: 40 scenarios, 185 checks, 0 failures. The controller on COM4 still runs the OLD check;
-  flash it only when the user says so.
-- The recharge capture is `captures/recharge-20261124-2358.txt` (local file, may be committed). Heater burn-offs
-  during that run looked normal but were not reviewed in detail.
+## New desiccant chamber (not in code or tests)
+3 in x 12 in, about 10 in usable, about 2 lb silica gel beads, 500 W mat (old one was about 600 W on 24 in, so about
+1.7x the heat per inch on half the mass: expect faster heat-up and more overshoot; 240 F target, 255 F trip).
+Plan: unlimited-time recharge (checklist 8.6) from beads left out for weeks. Estimate (mine, unverified): 2 lb holds
+60-110 g of water usefully, so 2-3 weeks between recharges means under about 0.35-0.9 m3 of humid air leaking into the
+engine per day; boiling off about 250 g needs only about 25 min of the mat, so drying time is set by vapour removal and
+heat getting into the bed, not by heater power.
 
-## Done today
-- Admin screen: raw probe readout and "Dry To" / "Dry From" buttons.
-- Host sim: six heater scenarios. 37 scenarios, 169 checks, 0 failures (`python tools/host_test.py`, about 4 min).
-- Docs, bench checklist section 10 (probe heaters), cyan outlined UI, stamped serial capture tool
-  (`tools/capture_serial_stamped.py`).
+## Restore point
+Git tag `v1-beta-restore-20261129` (commit a6d69e5) was flashed to the Waveshare 4.3 (COM4) and the sensor node
+(F8:5B:1B:BF:3F:EC) on 2026-11-29 23:04. Images and RESTORE.txt in
+`Documents\AeroSentry firmware backups\2026-11-29-restore-point-v1-beta-a6d69e5`; pre-flash images with settings in
+`...\2026-11-29-before-flash`.
 
-## Open
-1. **Live recharge test** (the user runs it). First do checklist 10.1-10.5 in Admin. Watch for refused / too-hot
-   burn-offs and any stop code. Unknown: whether one 2-pulse burn-off clears a really wet probe; if not, the
-   saturation confirm could stop on a false S03.
-2. **Screen glitches** (one-frame dim sweeps, occasional colour flash). Not caused by the clock flash write (ruled
-   out; RTC is present). Cause unknown. Next experiment: `DISPLAY_PCLK_HZ` 14 MHz -> 12 MHz in `include/config.h`
-   (controller-only flash). Stamped capture of one boot is in `captures/glitch-stamped.txt`.
-3. UI restyle is conservative (cyan accent, outlined buttons). Not seen in detail by the user; more "Jarvis" is
-   approved if wanted.
-4. Update the checklist results column after the recharge, update HANDOFF.md for the probe heater work.
-5. K1 is closed: the CH422G corrupts writes to P0.0 at 0x21. Leave it.
+## Done 2026-11-29 (all on GitHub, v1-beta)
+- Flashed: the Waveshare 4.3 (COM4) runs the latest v1-beta (36b719f): 240 F target, purge after the safety check,
+  S16 rule, 10 s remote status, remote Stop back to Idle with no message (S02 in the log). Sensor node runs packet v4.
+  Bridge Heltec (COM6 when plugged in) runs the whole-line build. Sim 201 checks, 0 failures.
+- Remote page fixed. The page flicker was the bridge Heltec printing STATUS lines in pieces from the radio task while
+  loop() printed a beacon line every second (torn lines read as sensors offline). Now: whole lines from loop(), no beacon
+  print, the bridge script drops any malformed line, holds readings through gaps (offline only after 15 s), publishes
+  readings every 10 s and changes, replies and losses at once, link lost after 25 s, page long-polls, STOP resent up to
+  3 times, a missing ack never leaves an older reply showing. Bridge script opens only the bridge Heltec by USB serial
+  number and reconnects by itself. Checked live: 0 torn lines, updates every 10 s, Purge then Stop acknowledged.
+- The bridge script runs in a minimized window on this PC (`tools/remote_bridge.py`, port 8080, localhost + Tailscale).
+- A loose power cable on the sensor node looked like a radio fault: the controller heard bridge beacons but no node
+  packets. Check power first when the node goes silent.
+
+## Still open (v1 on the old hardware)
+1. Live recharge on the new chamber, unlimited time (8.6) and the purge check (8.5). After a short purge From-Engine
+   still jumps from about 14% to 30% (condensate in the line, seen 11-25).
+2. Screen glitches on the Waveshare 4.3 (may become moot with the migration; 12 MHz pixel clock never tried).
+3. Stop codes and warnings are not in the radio status packet; the page only sees the mode go to Idle. Candidate for
+   the 8DI-8RO firmware.
+4. Vent tube calibration once the enclosure exists (`VENT_PRESSURE_MIN_STEP` is 10,000).
+5. Checklist results column and HANDOFF.md still not updated for the heater work.
 
 ## Working rules the user set
-- Never flash, start or stop a bench test without being told; always pin the upload port.
-- Capture serial logs, do not poll them. Do not run the full sim repeatedly (about 4 min; run once, read once).
+- Never flash, start or stop a bench test without being told; always pin the upload port (check the USB serial number:
+  controller 94:A9:90:DF:BB:54, node F8:5B:1B:BF:3F:EC, bridge 10:BD:A3:5A:7C:94). The node and the bridge cannot be
+  on this PC USB at the same time.
+- Capture serial logs, do not poll them. Run the full sim once (about 4 min), read once. Kill leftover host_test.exe
+  if a run was interrupted (it locks the exe and the next link fails).
 - Say plainly what is unverified. Every distinct error state gets its own message and code.
-- Keep replies short. Write edit scripts with backslashes to a file, not a heredoc (backslashes collapse), and
-  check that every replace actually matched (my Admin crash came from a replace that silently did nothing).
-
-## Cause of the weak vent pressure (user, 2026-11-25)
-The vent tube. Earlier tests used a ~2 ft coiled bench piece; the swap was a straight 1 ft piece. A 2 ft silicone piece
-gave ~60,000 at the first pulse (drifting to ~47,000). The rise depends on tube length and coil. When the final enclosure
-and tube length exist, calibrate `VENT_PRESSURE_MIN_STEP` (now 10,000) from real recharges. Overnight capture:
-`captures/recharge3-20261125-0101.txt` (git-ignored).
-
-## 2026-11-25 later (committed, NOT flashed; the board runs the older build)
-- Target 240 F (hold 235-240). A passed cool down safety check is a pass even after the 6 h limit (S16; S17 retired).
-- NEW after the safety check passes: 15 min vent purge outside, valves open, pump in three 5 min segments of steady air, pressure watched live (S09 if it falls, S20 if blocked); then
-  seal, and a dryer cycle that asked for the recharge resumes (also after the time limit). Sim 201 checks pass (43 scenarios).
-- TODO test: unlimited recharge (no 6 h limit) from a saturated chamber to see the true time to dry (checklist 8.6).
-- Observed: after the recharge the closed-loop dryer showed From-Engine above 30% vs To-Engine 6-7%; likely condensate in
-  the chamber-to-valve line. Check that the purge fixes it (checklist 8.5).
+- Keep replies short. Edit scripts: no backslashes through a heredoc, long heredocs fail (write in chunks), check that
+  every replace matched.
 
 ## Picking up on another computer
-`git clone https://github.com/Shawnson333/aerosentry-controller.git`, `git checkout v1-beta` (main is identical), install
-PlatformIO. Nothing needed lives outside git except: the serial captures (`captures/recharge*.txt`, git-ignored) and Claude's
-local memory. To flash from there, the boards must be plugged in (check the COM ports: controller = Waveshare, node =
-USB serial number F8:5B:1B:BF:3F:EC). Host sim needs `pio pkg install -g --tool "platformio/toolchain-gccmingw32"`.
-
-## Also on GitHub (added 2026-11-25 evening from another session)
-`docs/HARDWARE_MIGRATION_NOTES.md`: planning notes only (nothing built or bench-validated). Candidate: Waveshare
-ESP32-S3-ETH-8DI-8RO (standard Ethernet) as the sole controller with sensors wired directly and a separate display.
-Remember: K1 is not a bad relay, it is the CH422G/XL9535 bus conflict on the current Waveshare display board.
+`git clone https://github.com/Shawnson333/aerosentry-controller.git`, `git checkout v1-beta`, install PlatformIO.
+Host sim needs `pio pkg install -g --tool "platformio/toolchain-gccmingw32"`. Serial captures in `captures/` are
+git-ignored; firmware backups live in Documents, not in git.
