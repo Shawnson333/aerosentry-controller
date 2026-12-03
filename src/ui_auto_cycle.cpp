@@ -44,6 +44,13 @@ static void cbMinusTarget(lv_event_t* e) {
 
 static void cbStartAuto(lv_event_t* e) {
     (void)e;
+    if (stateMachine.beadsWet()) {
+        uiShowChoice(uiRechargeFirstText(),
+                     [](lv_event_t*) { uiHandleStartResult(Command::START_DRYER_AUTO); },
+                     "Recharge, then Dryer",
+                     [](lv_event_t*) { uiShowAutoCycle(); }, "Back");
+        return;
+    }
     if (!stateMachine.config.allowAutoRecharge) {
         uiHandleStartResult(Command::START_DRYER_AUTO);
         return;

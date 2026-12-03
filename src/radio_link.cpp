@@ -146,9 +146,13 @@ static void applyCommand(const LinkCommand &command, bool fromBridge, const uint
 
     if (mapped == Command::STOP_REMOTE) {
         const bool wasRunning = stateMachine.isRunning();
+        const bool recharge = stateMachine.mode() == SystemMode::RECHARGE;
         stateMachine.command(Command::STOP_REMOTE);
         ack.accepted = 1;
-        copyText(ack.text, sizeof(ack.text), wasRunning ? "Stop accepted." : "Already idle. Outputs off.");
+        // A recharge cools down with the valves venting before it goes Idle (user, 2026-12-02).
+        copyText(ack.text, sizeof(ack.text),
+                 recharge ? "Stop accepted. Recharge cools down first, venting outside."
+                          : (wasRunning ? "Stop accepted." : "Already idle. Outputs off."));
         if (!fromBridge) {
             Serial.printf("Remote STOP from %02X:%02X:%02X:%02X:%02X:%02X (not the bridge) accepted\n",
                           mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
@@ -161,7 +165,7 @@ static void applyCommand(const LinkCommand &command, bool fromBridge, const uint
     } else if (!relay.isReady()) {
         copyText(ack.text, sizeof(ack.text), "Relay board is not connected. Start refused.");
     } else {
-        const char *block = stateMachine.startBlockReason(mapped);
+        const char *block = stateMachine.startBlockReason(mapped, CommandSource::REMOTE);
         if (block != nullptr) {
             copyText(ack.text, sizeof(ack.text), block);
         } else {

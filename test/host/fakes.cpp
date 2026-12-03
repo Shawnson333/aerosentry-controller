@@ -140,3 +140,6 @@ void runStateSave(SystemMode mode) {
     hostSavedRunMode = mode;
     hostRunStateWrites++;
 }
+bool hostBeadsWet = false;  // the NVS desiccant lock; each scenario starts with it clear
+bool runStateBeadsWet() { return hostBeadsWet; }
+void runStateSetBeadsWet(bool wet) { hostBeadsWet = wet; }

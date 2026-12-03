@@ -31,6 +31,7 @@
 #include "probe_care.h"
 
 extern std::vector<ProbeHeatRequest> hostHeatRequests;
+extern bool hostBeadsWet;
 
 static const uint8_t SENSOR_MAC[6] = {0xF8, 0x5B, 0x1B, 0xBF, 0x3F, 0xEC};
 static const uint8_t BRIDGE_MAC[6] = {0x10, 0xBD, 0xA3, 0x5A, 0x7C, 0x94};
@@ -259,6 +260,7 @@ static void reset(const char* name) {
     Serial.log.clear();
     stateMachine = StateMachine();
     hostHeatRequests.clear();
+    hostBeadsWet = false;
     probeCareBegin();
     relay.begin();
     sensorsBegin();
@@ -296,6 +298,7 @@ static void testNormalRecharge() {
     EXPECT(logHas("vent purge before sealing"), "no vent purge after the safety check");
     EXPECT(logCount("purge pulse") >= 3, "only %u purge segments judged", (unsigned)logCount("purge pulse"));
     EXPECT(logHas("Vent purge done"), "purge end not logged");
+    EXPECT(!hostBeadsWet, "a passed recharge left the desiccant lock set");
     std::string m = takeMessage();
     EXPECT(m.find("Code S16") != std::string::npos, "message lacks Code S16: %s", m.c_str());
 }
@@ -600,6 +603,7 @@ static void testFlakyToEngine() {
 }
 
 static void sendRemote(const uint8_t* mac, uint8_t code, uint8_t autoRecharge = 0) {
+    if (skipping) return;  // with --only, a skipped scenario must not leave a command queued
     static uint16_t sequence = 100;
     LinkCommand cmd = {};
     cmd.magic = AEROSENTRY_LINK_MAGIC;
@@ -685,6 +689,88 @@ static void testLocalDryerArmsAutoRecharge() {
     p.toRH = 55.0f;
     EXPECT(runUntil(p, [] { return stateMachine.mode() == SystemMode::RECHARGE; }, 60000),
            "saturation did not start a recharge");
+}
+
+static void testStopDuringRechargeCoolsFirst() {
+    reset("Stop while hot: cool down venting outside, a second Stop does not cut it, then S01; lock stays");
+    Plant p; p.model = dryingModel;
+    EXPECT(startRecharge(p), "recharge start refused");
+    EXPECT(runUntil(p, [] { return logHas("Recharge phase 2"); }, 3600000UL), "never reached PULSE_WAIT");
+    EXPECT(hostBeadsWet, "desiccant lock not set at recharge start");
+    stateMachine.command(Command::STOP);
+    runFor(p, 1000);
+    EXPECT(stateMachine.mode() == SystemMode::RECHARGE, "Stop ended the recharge at once");
+    EXPECT(!heaterRelay(), "heater on after Stop");
+    EXPECT(valvesRelay(), "valves closed while the chamber is hot");
+    EXPECT(strstr(stateMachine.statusText(), "Stopping: cool down") != nullptr, "status: %s",
+           stateMachine.statusText());
+    std::string m = takeMessage();
+    EXPECT(m.find("Stopping the Recharge") != std::string::npos, "message: %s", m.c_str());
+    stateMachine.command(Command::STOP);
+    runFor(p, 1000);
+    EXPECT(stateMachine.mode() == SystemMode::RECHARGE, "a second Stop ended the cool down");
+    m = takeMessage();
+    EXPECT(m.find("unplug the unit") != std::string::npos, "message: %s", m.c_str());
+    bool heated = false;
+    EXPECT(runUntil(p, [&] { if (heaterRelay()) heated = true; return idle(); }, RECHARGE_COOLDOWN_MS + 60000UL),
+           "cool down never ended");
+    EXPECT(!heated, "heater came back on after Stop");
+    EXPECT(logHas("chamber at or below 120 F"), "did not cool to 120 F");
+    EXPECT(logCount("Stop: S01 USER_STOP") == 1, "S01 logged %u times", (unsigned)logCount("Stop: S01 USER_STOP"));
+    EXPECT(hostBeadsWet, "a stopped recharge cleared the desiccant lock");
+    m = takeMessage();
+    EXPECT(m.empty(), "the final S01 left a message: %s", m.c_str());
+}
+
+static void testRemoteStopDuringRecharge() {
+    reset("Remote STOP while hot: cool down venting outside, then S02");
+    Plant p; p.model = dryingModel;
+    EXPECT(startRecharge(p), "recharge start refused");
+    EXPECT(runUntil(p, [] { return logHas("Recharge phase 2"); }, 3600000UL), "never reached PULSE_WAIT");
+    sendRemote(BRIDGE_MAC, REMOTE_STOP);
+    runFor(p, 1000);
+    EXPECT(stateMachine.mode() == SystemMode::RECHARGE, "remote Stop ended the recharge at once");
+    EXPECT(logHas("Recharge cools down first"), "ack does not say it cools down first");
+    EXPECT(runUntil(p, idle, RECHARGE_COOLDOWN_MS + 60000UL), "cool down never ended");
+    EXPECT(logHas("Stop: S02 REMOTE_STOP"), "no S02 stop");
+}
+
+static void testAdminEndCycle() {
+    reset("Admin End cycle while hot: everything off at once, no cool down, S22, no message");
+    Plant p; p.model = dryingModel;
+    EXPECT(startRecharge(p), "recharge start refused");
+    EXPECT(runUntil(p, [] { return logHas("Recharge phase 2"); }, 3600000UL), "never reached PULSE_WAIT");
+    stateMachine.command(Command::STOP_ADMIN);
+    runFor(p, 200);
+    EXPECT(idle(), "Admin End cycle did not end the recharge at once");
+    EXPECT(hostRelayPort0() == 0, "relays still on: 0x%02X", hostRelayPort0());
+    EXPECT(logHas("Stop: S22 ADMIN_STOP"), "no S22 stop");
+    EXPECT(!logHas("Cool down done after"), "a cool down ran");
+    std::string m = takeMessage();
+    EXPECT(m.empty(), "Admin End cycle left a message: %s", m.c_str());
+}
+
+static void testDesiccantLock() {
+    reset("Desiccant lock: purge and remote dryer refused, local dryer runs a full recharge first");
+    Plant p; p.model = dryingModel;
+    hostBeadsWet = true;
+    runFor(p, 40000);
+    EXPECT(!stateMachine.command(Command::START_PURGE), "purge started with the lock set");
+    EXPECT(logHas("Desiccant not regenerated.\nRun a full Recharge first."), "purge refusal text missing");
+    sendRemote(BRIDGE_MAC, REMOTE_DRYER_MANUAL);
+    runFor(p, 500);
+    EXPECT(idle(), "a remote dryer started with the lock set");
+    EXPECT(logHas("Run a full Recharge at the unit first."), "remote refusal text missing");
+    EXPECT(strcmp(stateMachine.statusText(), "Sensors ready, Recharge needed") == 0, "status: %s",
+           stateMachine.statusText());
+    EXPECT(stateMachine.command(Command::START_DRYER_MANUAL), "local dryer start refused");
+    runFor(p, 1000);
+    EXPECT(stateMachine.mode() == SystemMode::RECHARGE, "the dryer started without a recharge");
+    EXPECT(logHas("Desiccant lock: recharge first, then Dryer Manual"), "redirect not logged");
+    EXPECT(runUntil(p, [] { return stateMachine.mode() == SystemMode::DRYER_MANUAL; }, 8UL * 3600000UL),
+           "the dryer did not start after the recharge");
+    EXPECT(logHas("Recharge complete - resuming previous cycle"), "resume not logged");
+    EXPECT(!hostBeadsWet, "lock still set after a passed recharge");
 }
 
 static void testRelayTestPulse() {
@@ -926,6 +1012,10 @@ int main(int argc, char** argv) {
     testRemoteDryerNeverArmsAutoRecharge();
     testRemoteCannotChangeAutoRechargeSetting();
     testLocalDryerArmsAutoRecharge();
+    testStopDuringRechargeCoolsFirst();
+    testRemoteStopDuringRecharge();
+    testDesiccantLock();
+    testAdminEndCycle();
     testRelayTestPulse();
     testDuplicatePacketsCountedOnce();
     testRelayBusOverlap();

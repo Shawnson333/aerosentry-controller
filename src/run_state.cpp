@@ -8,6 +8,7 @@
 static Preferences runStore;
 static bool storeOpen = false;
 static uint8_t savedMode = 0;
+static bool beadsWet = false;
 static esp_reset_reason_t resetReason = ESP_RST_UNKNOWN;
 
 const char* runStateResetCause() {
@@ -41,7 +42,9 @@ SystemMode runStateBegin() {
     resetReason = esp_reset_reason();
     storeOpen = runStore.begin("aerorun", false);
     savedMode = storeOpen ? runStore.getUChar("mode", 0) : 0;
+    beadsWet = storeOpen && runStore.getBool("wet", false);
     Serial.printf("Reset cause %d: %s\n", (int)resetReason, runStateResetCause());
+    if (beadsWet) Serial.println(F("Desiccant not regenerated: the last recharge did not finish"));
     if (savedMode > (uint8_t)SystemMode::RECHARGE) savedMode = 0;
     const SystemMode interrupted = (SystemMode)savedMode;
     if (interrupted != SystemMode::IDLE) {
@@ -57,4 +60,14 @@ void runStateSave(SystemMode mode) {
     if (!storeOpen || value == savedMode) return;
     runStore.putUChar("mode", value);
     savedMode = value;
+}
+
+bool runStateBeadsWet() { return beadsWet; }
+
+void runStateSetBeadsWet(bool wet) {
+    if (wet == beadsWet) return;
+    beadsWet = wet;
+    if (storeOpen) runStore.putBool("wet", wet);
+    Serial.println(wet ? F("Desiccant lock set: dryer and purge need a full recharge first")
+                       : F("Desiccant lock cleared: recharge passed"));
 }

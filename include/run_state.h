@@ -30,4 +30,11 @@ bool runStateUnexpectedReset();
    when the saved value already matches. */
 void runStateSave(SystemMode mode);
 
+/* Desiccant lockout (user, 2026-12-02). Set when a recharge starts, cleared only
+   when one passes its cool down safety check. Survives a power cycle, so a
+   recharge cut short by Stop, a fault or power loss still blocks the dryer and
+   purge until a full recharge has run. Written only at recharge start and end. */
+bool runStateBeadsWet();
+void runStateSetBeadsWet(bool wet);
+
 #endif // RUN_STATE_H

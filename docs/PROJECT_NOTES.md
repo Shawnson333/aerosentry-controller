@@ -858,3 +858,30 @@ in 2 min and 104 F in 5 min; 175 F start rose 43 F in 2 min; 222 F start rose 17
 - 2026-11-25 (user): purge segments lengthened from 30 s to 5 min for steady airflow (3 segments in 15 min). Because a long
   segment would hide a moving valve until its end, the running pressure is watched from 15 s in: below reference + 10,000
   for 10 s is S09, at or above reference + 500,000 is S20. Sim 201 checks pass; not flashed, not bench tested.
+
+## 2026-12-02: new chamber short test, Stop cools down, desiccant lock (nothing flashed)
+
+- New half-size chamber: about 10 in usable, 500 W mat (old 590 W on about 22 in), mat thermistor 100K 3950 bonded to
+  the mat. Short recharge on the old hardware (captures/recharge-short-20261202-2307.txt, 7 min 45 s, ended by the user):
+  68 F to 240 F in 1 min 55 s (old chamber: 104 F rise in 5 min). Hold peak 245.7 F, mean 238.6 F, low 233.0 F
+  (old chamber overshot to 254.5 F). Heater relay about 4.3 s on, 15 s off in the hold: about 3 switches a minute.
+  The user expects fewer once the chamber heat-soaks; the long test will show it. Rejected chamber readings 6 of 495
+  (1.2%, old chamber 0.02-0.1%), several within seconds of heater switching; the user suspects bench wiring (mains next
+  to the thermistor leads). Vent pulses 5/5 good, 51.8k falling to 47.6k.
+- Stop during a recharge (user decision): heater off, the chamber cools with the valves venting outside to 120 F, then
+  S01 (S02 from the remote page). No second, faster stop: in an emergency the user unplugs the unit, and the thermal trip
+  and fuse stay. A Stop when only the safety check or purge was left (chamber already cool) stops at once.
+- Desiccant lock (user decision): set in NVS when a recharge starts, cleared when its cool down safety check passes. While
+  set: purge refused, remote dryer refused, a dryer started at the screen shows a notice and runs a full recharge first,
+  then starts by itself. Idle status shows "Sensors ready, Recharge needed". The recharge safety prompt says that
+  stopping early keeps the dryer locked.
+- LOG line now has toF and fromF (probe air temperature; in a recharge toF is the chamber exit air).
+- Sim 235 checks, 0 failures. Builds. **Unverified:** not flashed; the new prompts not seen on the panel.
+- I2C sensor plan for the 8DI-8RO (user, 2026-12-02): TCA9548A mux, ADS1115 for the NTC, DFRobot SEN0343 (LWLP5000-5XD)
+  for vent pressure, spare channel for an ambient sensor. SEN0343: range only +/-500 Pa, I2C address 0x00 (general
+  call), no overpressure rating in the datasheet. Measure the real vent rise (water U-tube) before relying on it.
+- 2026-12-03 (user): Admin > End cycle (red, top right) ends any cycle at once for bench tests: everything off, valves
+  closed, no cool down, no message, logged S22 ADMIN_STOP. A recharge ended this way leaves the desiccant lock set.
+  Admin scenario 7 checks pass (run alone; the full sim was not re-run after this).
+- bringup/8di8ro: standalone serial bring-up firmware for the Waveshare ESP32-S3-ETH-8DI-8RO (relays on command only,
+  RTC, direct-wired probes, HX711, NTC). Builds; never flashed. Its sensor part predates the I2C sensor plan.

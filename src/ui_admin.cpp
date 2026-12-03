@@ -36,6 +36,14 @@ static void cbDryFrom(lv_event_t* e) {
     probeDry(Probe::FROM_ENGINE, PROBE_DRY_PULSES, "admin button");
 }
 
+/* Bench tests only (user, 2026-12-03): ends whatever is running at once, with
+   no cool down and no message. Logged as S22 ADMIN_STOP. */
+static void cbEndCycle(lv_event_t* e) {
+    (void)e;
+    Serial.println(F("Admin: End cycle pressed"));
+    stateMachine.command(Command::STOP_ADMIN);
+}
+
 static void cbToggleDiag(lv_event_t* e) {
     (void)e;
     diagnosticsVisible = !diagnosticsVisible;
@@ -57,6 +65,16 @@ void uiShowAdmin() {
         lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 16);
         lv_obj_set_style_text_color(title, lv_color_hex(UI_ACCENT_COLOR), 0);
         lv_obj_set_style_text_font(title, &lv_font_montserrat_28, 0);
+
+        lv_obj_t* endCycle = lv_btn_create(adminScreen);
+        lv_obj_set_size(endCycle, 160, 50);
+        lv_obj_align(endCycle, LV_ALIGN_TOP_RIGHT, -10, 8);
+        lv_obj_set_style_bg_color(endCycle, lv_color_hex(UI_WARN_COLOR), 0);
+        lv_obj_add_event_cb(endCycle, cbEndCycle, LV_EVENT_CLICKED, nullptr);
+        lv_obj_t* endLabel = lv_label_create(endCycle);
+        lv_label_set_text(endLabel, "End cycle");
+        lv_obj_center(endLabel);
+        lv_obj_set_style_text_font(endLabel, &lv_font_montserrat_20, 0);
 
         adminBody = lv_label_create(adminScreen);
         lv_obj_set_width(adminBody, 740);

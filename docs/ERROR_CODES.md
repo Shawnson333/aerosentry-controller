@@ -19,8 +19,8 @@ was cooled first".
 
 | Code | Name | When | What the controller does | What to check |
 |---|---|---|---|---|
-| S01 | USER_STOP | Stop pressed on the screen | Everything off, valves closed. No message. | |
-| S02 | REMOTE_STOP | Stop from the phone page (any sender is accepted) | Everything off, valves closed. No message, same as S01 (user, 2026-11-29); the log line says S02. | |
+| S01 | USER_STOP | Stop pressed on the screen | Everything off, valves closed. No message. In a recharge (user, 2026-12-02): heater off, the chamber cools with the valves venting outside down to 120 F (up to 2 h), then S01. A second Stop does not cut the cool down. The desiccant lock stays set. | |
+| S02 | REMOTE_STOP | Stop from the phone page (any sender is accepted) | Everything off, valves closed. No message, same as S01 (user, 2026-11-29); the log line says S02. In a recharge it cools down first, like S01. | |
 | S03 | SATURATED | To-Engine above 40% for 30 s with the pump on (Purge, Manual, Auto) | Everything off. With Auto Recharge armed it starts a recharge instead; if a recharge sensor is missing it stops and says so. | Run a Recharge. |
 | S04 | SENSOR_NODE_SILENT | No packets from the sensor node for 30 s | Purge and dryers: stop. Recharge: failure cool down, pump off (no pressure to confirm it). | Sensor node power, antenna, USB cable. |
 | S05 | TO_ENGINE_LOST | No valid To-Engine reading for 30 s | Same as S04. In recharge the cool down still pulses if vent pressure is present. | To-Engine probe and cable. |
@@ -39,6 +39,7 @@ was cooled first".
 | S19 | HEATER_NO_RISE | In a recharge, 4 min of heater-on time without the chamber rising 10 F (or reaching 240 F). Works during heat-up and the hold. | Failure cool down, then stop. A working heater rose 53 F in 2 min from cold on the bench. | Heater mat, its fuse, its relay (K3), the thermistor (a loose thermistor reads low and steady). |
 | S20 | VENT_BLOCKED | A recharge, cool down or safety pump pulse raised the vent pressure 500,000 counts or more over the reference (a finger over the tube gave 1.65 million) | Immediate stop: pump, heater and valves off. The line is blocked or a valve is closed and the pump is dead-heading. | Vent line and outlet for a blockage, pinched hose, closed valve. |
 | S21 | VENT_UNSTABLE | In a recharge, the vent pressure stayed too unsteady (readings 8,000 counts apart, or fewer than 3 in 6 s) for 2 min before a pulse | No pump pulse is run. Failure cool down, then stop. | Pressure module, its tube and cable, draughts or a moving vent line. |
+| S22 | ADMIN_STOP | Admin > End cycle (bench tests only, user 2026-12-03) | Everything off and valves closed at once, in any mode and phase. No cool down, no message. A recharge ended this way leaves the desiccant lock set. | Test use only. Never for a hot, wet chamber that should vent. |
 | S18 | CONTROLLER_RESTART | At boot: power was lost during a cycle, or the last reset was a watchdog, crash or brownout (even when idle) | Everything was turned off at boot. The message gives the reset cause. | Power supply, then the serial log around the reset. |
 
 Starts that are refused (missing sensor, thermal limit, relay test running, remote Recharge) are not stops.

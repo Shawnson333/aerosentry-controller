@@ -74,6 +74,7 @@ static const StopText STOP_TEXTS[] = {
     /* 19 */ {"HEATER_NO_RISE",     "Heater not heating.",                     "Check the heater mat, its fuse, its relay (K3) and the thermistor."},
     /* 20 */ {"VENT_BLOCKED",       "Vent line blocked.",                      "Check the vent line and outlet for a blockage or a closed valve."},
     /* 21 */ {"VENT_UNSTABLE",      "Vent pressure not steady.",               "Check the pressure module, its tube and cable, and the vent line."},
+    /* 22 */ {"ADMIN_STOP",         "Ended from Admin.",                       nullptr},
 };
 
 static const StopText& stopText(StopReason reason) {
@@ -338,19 +339,34 @@ bool StateMachine::handleCommand() {
     const CommandSource source = _pendingSource;
     _pendingCmd = Command::NONE;
     _pendingSource = CommandSource::LOCAL;
-    if (cmd == Command::STOP) {
-        stopWith(StopReason::USER);
+    if (cmd == Command::STOP || cmd == Command::STOP_REMOTE) {
+        const StopReason reason = cmd == Command::STOP ? StopReason::USER : StopReason::USER_REMOTE;
+        if (_mode == SystemMode::RECHARGE) stopRecharge(reason);
+        else stopWith(reason);
         return true;
     }
-    if (cmd == Command::STOP_REMOTE) {
-        stopWith(StopReason::USER_REMOTE);
+    if (cmd == Command::STOP_ADMIN) {
+        // Bench tests only (user, 2026-12-03): everything off and valves closed at once,
+        // in any mode and any phase, no cool down and no message. The log says S22.
+        stopWith(StopReason::ADMIN_STOP);
         return true;
     }
-    if (_mode != SystemMode::IDLE || startBlockReason(cmd) != nullptr) return true;
+    if (_mode != SystemMode::IDLE || startBlockReason(cmd, source) != nullptr) return true;
     // Auto Recharge is armed per cycle, only for a dryer started at the screen.
     _autoRechargeArmed = source == CommandSource::LOCAL && config.allowAutoRecharge &&
                          (cmd == Command::START_DRYER_MANUAL || cmd == Command::START_DRYER_AUTO);
     if (_autoRechargeArmed) Serial.println(F("Auto Recharge armed for this cycle"));
+    if ((cmd == Command::START_DRYER_MANUAL || cmd == Command::START_DRYER_AUTO) && beadsWet()) {
+        // Desiccant lock: a full recharge first, then this dryer cycle starts by itself
+        // (finishRecharge). startBlockReason() refuses this for a remote start.
+        _autoQuickCycles = 0;
+        _rechargeTriggeredByCycle = true;
+        _rechargeResumeMode = cmd == Command::START_DRYER_AUTO ? SystemMode::DRYER_AUTO
+                                                                : SystemMode::DRYER_MANUAL;
+        Serial.printf("Desiccant lock: recharge first, then %s\n", systemModeName(_rechargeResumeMode));
+        enterMode(SystemMode::RECHARGE);
+        return true;
+    }
     if (cmd == Command::START_PURGE) enterMode(SystemMode::PURGE);
     else if (cmd == Command::START_DRYER_MANUAL) {
         _autoQuickCycles = 0;
@@ -421,8 +437,9 @@ void StateMachine::update() {
     applyOutputs();
 }
 
-const char* StateMachine::startBlockReason(Command cmd) const {
-    if (cmd == Command::STOP || cmd == Command::STOP_REMOTE || cmd == Command::NONE) {
+const char* StateMachine::startBlockReason(Command cmd, CommandSource source) const {
+    if (cmd == Command::STOP || cmd == Command::STOP_REMOTE || cmd == Command::STOP_ADMIN ||
+        cmd == Command::NONE) {
         return "Invalid start.";
     }
     if (_mode != SystemMode::IDLE) return "A cycle is already running.";
@@ -431,24 +448,38 @@ const char* StateMachine::startBlockReason(Command cmd) const {
     if (thermalFault(fahrenheit) != StopReason::NONE) {
         return "Temperature is above the safety limit.\nLet the system cool and try again.";
     }
+    const bool dryer = cmd == Command::START_DRYER_MANUAL || cmd == Command::START_DRYER_AUTO;
+    if (beadsWet()) {
+        if (cmd == Command::START_PURGE) {
+            return "Desiccant not regenerated.\nRun a full Recharge first.";
+        }
+        if (dryer && source == CommandSource::REMOTE) {
+            return "Desiccant not regenerated. Run a full Recharge at the unit first.";
+        }
+    }
     switch (cmd) {
         case Command::START_PURGE:
         case Command::START_DRYER_MANUAL:
             if (!toEngineReady()) {
                 return "To-Engine sensor unavailable.\nCheck the sensor node and try again.";
             }
-            return nullptr;
+            break;
         case Command::START_DRYER_AUTO:
             if (!toEngineReady() || !fromEngineReady()) {
                 return "Auto Cycle needs both sensors.\nCheck the sensor node and try again.";
             }
-            return nullptr;
+            break;
         case Command::START_RECHARGE:
             return rechargeSensorBlockReason();
         default:
             return "Unknown command.";
     }
+    // A dryer under the desiccant lock runs a recharge first, so it needs those readings too.
+    if (dryer && beadsWet()) return rechargeSensorBlockReason();
+    return nullptr;
 }
+
+bool StateMachine::beadsWet() const { return runStateBeadsWet(); }
 
 /* Readings a recharge needs before it may start, whether from the screen or
    from a saturated dryer cycle. nullptr when they are all present. The vent
@@ -475,9 +506,9 @@ bool StateMachine::ventSensorOk() const {
 
 bool StateMachine::command(Command cmd, CommandSource source) {
     if (cmd == Command::NONE) return false;
-    const bool stop = cmd == Command::STOP || cmd == Command::STOP_REMOTE;
-    if (!stop && startBlockReason(cmd) != nullptr) {
-        Serial.println(startBlockReason(cmd));
+    const bool stop = cmd == Command::STOP || cmd == Command::STOP_REMOTE || cmd == Command::STOP_ADMIN;
+    if (!stop && startBlockReason(cmd, source) != nullptr) {
+        Serial.println(startBlockReason(cmd, source));
         return false;
     }
     _pendingCmd = cmd;
@@ -570,6 +601,7 @@ void StateMachine::enterMode(SystemMode newMode) {
             _heaterCheckArmed = false;
             _heaterOnMs = 0;
             _heaterCheckLastMs = millis();
+            runStateSetBeadsWet(true);  // cleared only when this recharge passes (finishRecharge)
             Serial.println(F("Recharge started - valve open loop"));
             break;
         default:
@@ -616,7 +648,8 @@ void StateMachine::stopWith(StopReason reason, const char* detail, bool afterCoo
         Serial.println(F("Recharge ended - valve closed loop"));
         probeCareRechargeEnded();
     }
-    if (reason == StopReason::USER || reason == StopReason::USER_REMOTE) {
+    if (reason == StopReason::USER || reason == StopReason::USER_REMOTE ||
+        reason == StopReason::ADMIN_STOP) {
         // Stop on the screen or the remote page: back to Idle, nothing to explain (user, 2026-11-29).
         // The log line still says S01 or S02.
         _stopMessage = nullptr;
@@ -930,6 +963,7 @@ void StateMachine::updateRecharge(bool sensorsOk) {
                         // Passed. Keep venting outside for a while to clear the line, then
                         // finishRecharge() seals the system (or resumes the dryer cycle).
                         Serial.println(F("Cool down safety check passed - vent purge before sealing"));
+                        runStateSetBeadsWet(false);  // the desiccant passed; the purge only clears the line
                         _purgeStartMs = millis();
                         resetVentPulse();
                         setRechargePhase(RechargePhase::PURGE);
@@ -1007,6 +1041,7 @@ void StateMachine::updateRecharge(bool sensorsOk) {
 void StateMachine::finishRecharge() {
     _valveEnergized = false;
     _rechargeEndEpoch = systemClockEpoch();
+    runStateSetBeadsWet(false);
     if (_rechargeTriggeredByCycle &&
         (_rechargeResumeMode == SystemMode::DRYER_MANUAL ||
          _rechargeResumeMode == SystemMode::DRYER_AUTO)) {
@@ -1245,6 +1280,35 @@ void StateMachine::setValve(bool on) {
         relay.valveToOff();
         relay.valveFromOff();
     }
+}
+
+/* Stop during a recharge (user, 2026-12-02). See statemachine.h. */
+void StateMachine::stopRecharge(StopReason reason) {
+    if (_rechargeFailure) {
+        // Already cooling (an earlier Stop or a fault). There is no second, faster
+        // stop (user, 2026-12-02): in a real emergency, unplug the unit.
+        Serial.println(F("Stop during the recharge cool down - it ends by itself at 120 F"));
+        snprintf(_stopText, sizeof(_stopText),
+                 "The Recharge is already cooling down,\nwith the valves venting outside.\n"
+                 "It stops by itself at 120 F.\nIn an emergency, unplug the unit.");
+        _stopMessage = _stopText;
+        return;
+    }
+    const bool hot = _rechargePhase == RechargePhase::HEATING ||
+                     _rechargePhase == RechargePhase::PULSE_ON ||
+                     _rechargePhase == RechargePhase::PULSE_WAIT ||
+                     _rechargePhase == RechargePhase::COOLDOWN;
+    Serial.printf("Recharge stop requested (%s)%s\n", stopReasonName(reason),
+                  hot ? " - cool down first, valves stay open" : " - already cool");
+    // A stopped recharge never resumes a dryer cycle and leaves the desiccant lock set.
+    rechargeFailureCooldown(reason);
+    if (_mode != SystemMode::RECHARGE) return;  // already cool (safety check or purge): stopped now
+    snprintf(_stopText, sizeof(_stopText),
+             "Stopping the Recharge.\nThe chamber cools first, with the valves venting\n"
+             "outside. It stops by itself at %.0f F.\n"
+             "The dryer stays locked until a full Recharge finishes.",
+             RECHARGE_FAILED_FAN_TEMP_F);
+    _stopMessage = _stopText;
 }
 
 /* On any recharge failure, keep venting outside and cool the chamber before
@@ -1592,9 +1656,11 @@ void StateMachine::maybeLog() {
                       sensors.toEngineRH, sensors.toEngineTemp, sensors.toValid,
                       sensors.fromEngineRH, sensors.fromEngineTemp, sensors.fromValid,
                       _pumpOn, _heaterOn);
-    Serial.printf("LOG %lus %s toRH=%.1f fromRH=%.1f chamberF=%.0f pump=%d heat=%d fan=%d chipC=%.0f\n",
+    // toF/fromF: probe air temperature. In a recharge toF is the chamber exit air (user, 2026-12-02).
+    Serial.printf("LOG %lus %s toRH=%.1f fromRH=%.1f toF=%.0f fromF=%.0f chamberF=%.0f pump=%d heat=%d fan=%d chipC=%.0f\n",
                   (unsigned long)seconds, systemModeName(_mode),
                   sensors.toEngineRH, sensors.fromEngineRH,
+                  celsiusToFahrenheit(sensors.toEngineTemp), celsiusToFahrenheit(sensors.fromEngineTemp),
                   celsiusToFahrenheit(sensors.chamberTemp),
                   _pumpOn ? 1 : 0, _heaterOn ? 1 : 0, _fanOn ? 1 : 0, _chipTempC);
 }
@@ -1668,6 +1734,7 @@ const char* StateMachine::statusText() const {
         if (!sensors.toValid) return "To-Engine sensor offline";
         if (!sensors.fromValid) return "From-Engine sensor offline";
         if (!sensors.chamberValid) return "Humidity live, chamber offline";
+        if (beadsWet()) return "Sensors ready, Recharge needed";
         return "Sensors ready";
     }
 
@@ -1748,7 +1815,11 @@ const char* StateMachine::statusText() const {
                 case RechargePhase::COOLDOWN:
                     formatDuration(remain, sizeof(remain), phaseRemaining(RECHARGE_COOLDOWN_MS));
                     snprintf(buf, sizeof(buf), "%s %s, vent outside",
-                             _rechargeFailure ? "Fault cool down" : "Cool down", remain);
+                             !_rechargeFailure ? "Cool down"
+                             : (_rechargeFailureReason == StopReason::USER ||
+                                _rechargeFailureReason == StopReason::USER_REMOTE)
+                                 ? "Stopping: cool down" : "Fault cool down",
+                             remain);
                     return buf;
                 case RechargePhase::SAFETY_PULSE:
                     formatDuration(remain, sizeof(remain),

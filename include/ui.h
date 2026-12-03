@@ -55,6 +55,9 @@ void uiHandleStartResult(Command cmd);
 /* Safety prompts shown before anything that can heat the chamber. */
 const char* uiRechargeSafetyText();
 const char* uiAutoRechargeSafetyText();
+/* Shown before a dryer start while the desiccant lock is set: a full recharge
+   runs first and the dryer starts by itself when it passes. */
+const char* uiRechargeFirstText();
 
 /* Update the main-screen software clock text. */
 void uiUpdateDateTime(const char *text);

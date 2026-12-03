@@ -28,7 +28,8 @@ enum class Command {
     START_DRYER_AUTO,
     START_RECHARGE,
     STOP,
-    STOP_REMOTE     // STOP from the remote page; same effect, its own stop code
+    STOP_REMOTE,    // STOP from the remote page; same effect, its own stop code
+    STOP_ADMIN      // Admin > End cycle (bench tests only): ends any cycle at once, no cool down
 };
 
 /* Where a command came from. A remote start never arms Auto Recharge: only
@@ -66,6 +67,7 @@ enum class StopReason : uint8_t {
     HEATER_NO_RISE     = 19,  // Heater on for HEATER_RESPONSE_MS without the chamber rising
     VENT_BLOCKED       = 20,  // Pump pulse raised the vent pressure far too much: line blocked or valve closed
     VENT_UNSTABLE      = 21,  // Vent pressure never steady enough to take a pump-off reference
+    ADMIN_STOP         = 22,  // Admin > End cycle (bench tests only): everything off at once, no cool down
 };
 
 /* Stable upper-case name for a stop code, e.g. "VALVE_SUSPECT". */
@@ -94,8 +96,15 @@ public:
        offline or another cycle is already running. */
     bool command(Command cmd, CommandSource source = CommandSource::LOCAL);
 
-    /* nullptr when this start can be accepted. */
-    const char* startBlockReason(Command cmd) const;
+    /* nullptr when this start can be accepted. While the desiccant lock is set
+       a local dryer start is accepted (it runs a recharge first, see below) and
+       a remote one is refused. */
+    const char* startBlockReason(Command cmd, CommandSource source = CommandSource::LOCAL) const;
+
+    /* Desiccant lock (user, 2026-12-02): the last recharge did not pass, so the
+       beads may be wet. Purge is refused; a dryer started at the screen runs a
+       full recharge first and starts by itself when that passes. */
+    bool beadsWet() const;
 
     /* Warning text for a non-user stop, or nullptr. Clears the reason. */
     const char* takeStopMessage();
@@ -219,6 +228,9 @@ private:
     uint32_t _saturationConfirmMs;
 
     bool handleCommand();
+    /* Stop pressed during a recharge (user, 2026-12-02): the chamber cools with the
+       valves venting outside first, like a failure cool down, then ends S01/S02. */
+    void stopRecharge(StopReason reason);
     void enterMode(SystemMode newMode);
     /* End the cycle: all outputs off, valves closed, one log line, one message.
        detail replaces the default second line; afterCooldown adds the line
