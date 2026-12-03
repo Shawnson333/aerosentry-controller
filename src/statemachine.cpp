@@ -785,7 +785,8 @@ void StateMachine::updateRecharge(bool sensorsOk) {
         // stopping. A cycle already in cool down or the safety check finishes
         // normally and is reported as complete.
         _rechargeTimedOut = true;
-        Serial.println(F("Recharge 6h max at temperature - cool down, safety check, then vent purge"));
+        Serial.printf("Recharge %luh max at temperature - cool down, safety check, then vent purge\n",
+                      (unsigned long)(RECHARGE_MAX_MS / 3600000UL));
         setRechargePhase(RechargePhase::COOLDOWN);
     }
     checkValveCurrent();
@@ -1060,8 +1061,11 @@ void StateMachine::finishRecharge() {
         // A passed cool down safety check is a pass, even when the 6 h limit ended the
         // hot phase (hot readings fall slowly; 15% at temperature can be out of reach).
         Serial.println(F("Recharge hit the time limit, cool down safety check passed - complete"));
-        stopWith(StopReason::RECHARGE_COMPLETE,
-                 "The 6 h limit ended the hot phase, and the cool down safety check passed.");
+        char detail[96];
+        snprintf(detail, sizeof(detail),
+                 "The %lu h limit ended the hot phase, and the cool down safety check passed.",
+                 (unsigned long)(RECHARGE_MAX_MS / 3600000UL));
+        stopWith(StopReason::RECHARGE_COMPLETE, detail);
         return;
     }
     stopWith(StopReason::RECHARGE_COMPLETE);

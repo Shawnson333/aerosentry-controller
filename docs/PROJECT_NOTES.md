@@ -908,3 +908,18 @@ in 2 min and 104 F in 5 min; 175 F start rose 43 F in 2 min; 222 F start rose 17
   (rejected). A floating input can pass as a room temperature; the fitted 10k divider pulls an open NTC to 0 mV.
 - tools/bringup_session.py: scripted serial session (commands with a colon need an explicit ":N" wait suffix).
 - Still unverified: the DC input range on the label, header pin numbers (nothing wired to the header yet).
+
+## 2026-12-03: long recharge on the new chamber ended S09 in the cool down (captures/recharge-long-20261203-0021.txt)
+
+- Started 00:24:41 at 91 F; reached 240 F in 1 min 43 s. Hold 234-245 F every hour. Heater ON switches per hour:
+  84, 86, 75, 69, 67, 64 (heat-soak lowers it about a quarter; about 1 a minute, not 3 as the short test suggested).
+- Exit air (toF, 30 s log average): about 150 F all the way through the hold.
+- To-Engine at pulse end, last sample each hour: 89, 89, 85, 79, 68, 59, 55% at 06:26. No good samples (target 15%).
+- **Not an unlimited run (my miss):** checklist 8.6 needs a build with a very large RECHARGE_MAX_MS; this ran the normal
+  6 h limit, which ended the hot phase at 06:26:24 and started the cool down.
+- Cool down pulses every 10 min: steps 64.6k, 54.7k, 58.1k, 50.7k, then at 07:06 the pulse rose 45k and collapsed to
+  about +3,500 seven seconds in, with the pump and both valves still commanded on (no relay write in between). The
+  07:16 pulse rose only 2,965 -> S09 VALVE_SUSPECT at 07:16:34, chamber 163 F. Idle pressure steady at about 4.50 M
+  throughout, so not a reference shift. Cause unknown: pump stopped, a valve dropped back (the known wrong-valve
+  signature is about 2,000), or a hose off upstream of the sensor tee. Needs a look at the hardware.
+- Chamber readings rejected 65 of 24,198 (0.27%, short test 1.2%); no sensor dropouts; 314 good vent pulses before it.

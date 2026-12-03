@@ -129,7 +129,11 @@
 #define RECHARGE_PURGE_SEGMENT_MS   300000UL   // pump on this long per segment (3 segments)
 #define RECHARGE_PURGE_FLOW_CHECK_AFTER_MS 15000UL // start watching the running pressure this long into a segment
 #define RECHARGE_PURGE_LOW_MS       10000UL    // pressure below the minimum step this long: stop S09
-#define RECHARGE_MAX_MS         21600000UL // Recharge max 6 hours, counted from the moment the chamber first reaches target
+/* Recharge max 6 hours, counted from the moment the chamber first reaches target. The
+   -24h build env (checklist 8.6, test only) overrides it to 24 h from platformio.ini. */
+#ifndef RECHARGE_MAX_MS
+#define RECHARGE_MAX_MS         21600000UL
+#endif
 #define RECHARGE_HEATUP_MAX_MS  3600000UL  // Backstop: chamber must reach target within 1 hour of start, or stop (S14)
 /* Heater response check (user idea, 2026-11-24). While the heater is
    switched on, the chamber must rise HEATER_MIN_RISE_F (or reach target)
