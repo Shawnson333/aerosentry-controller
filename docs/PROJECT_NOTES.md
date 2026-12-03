@@ -885,3 +885,7 @@ in 2 min and 104 F in 5 min; 175 F start rose 43 F in 2 min; 222 F start rose 17
   Admin scenario 7 checks pass (run alone; the full sim was not re-run after this).
 - bringup/8di8ro: standalone serial bring-up firmware for the Waveshare ESP32-S3-ETH-8DI-8RO (relays on command only,
   RTC, direct-wired probes, HX711, NTC). Builds; never flashed. Its sensor part predates the I2C sensor plan.
+- 2026-12-03 (user): Admin > Clear lock (next to End cycle) clears the desiccant lock for bench tests, idle only, logged.
+  Admin now shows a "Desiccant" line (ok / LOCKED). Not seen on the panel; the extra line may crowd the buttons.
+  Backup before this flash: Documents\AeroSentry firmware backups\2026-12-03-before-clear-lock (36b719f rebuilt, and a
+  full flash read with settings).

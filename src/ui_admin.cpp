@@ -4,6 +4,7 @@
 #include "relay.h"
 #include "logging.h"
 #include "probe_care.h"
+#include "run_state.h"
 #include <time.h>
 
 uint32_t mainLoopMaxMs();  // main.cpp
@@ -44,6 +45,19 @@ static void cbEndCycle(lv_event_t* e) {
     stateMachine.command(Command::STOP_ADMIN);
 }
 
+/* Bench tests only (user, 2026-12-03): clears the desiccant lock so a dryer can
+   start without a full recharge first. Idle only; logged. */
+static void cbClearLock(lv_event_t* e) {
+    (void)e;
+    if (stateMachine.isRunning()) {
+        Serial.println(F("Admin: Clear lock refused, a cycle is running"));
+        return;
+    }
+    Serial.println(F("Admin: Clear lock pressed"));
+    runStateSetBeadsWet(false);
+    uiUpdateAdmin();
+}
+
 static void cbToggleDiag(lv_event_t* e) {
     (void)e;
     diagnosticsVisible = !diagnosticsVisible;
@@ -75,6 +89,16 @@ void uiShowAdmin() {
         lv_label_set_text(endLabel, "End cycle");
         lv_obj_center(endLabel);
         lv_obj_set_style_text_font(endLabel, &lv_font_montserrat_20, 0);
+
+        lv_obj_t* clearLock = lv_btn_create(adminScreen);
+        lv_obj_set_size(clearLock, 160, 50);
+        lv_obj_align(clearLock, LV_ALIGN_TOP_RIGHT, -180, 8);
+        lv_obj_set_style_bg_color(clearLock, lv_color_hex(UI_PANEL_COLOR), 0);
+        lv_obj_add_event_cb(clearLock, cbClearLock, LV_EVENT_CLICKED, nullptr);
+        lv_obj_t* clearLabel = lv_label_create(clearLock);
+        lv_label_set_text(clearLabel, "Clear lock");
+        lv_obj_center(clearLabel);
+        lv_obj_set_style_text_font(clearLabel, &lv_font_montserrat_20, 0);
 
         adminBody = lv_label_create(adminScreen);
         lv_obj_set_width(adminBody, 740);
@@ -210,9 +234,11 @@ void uiUpdateAdmin() {
              "Pulses      good %u bad %u\n"
              "Last purge  %s\n"
              "Last stops  %s\n"
+             "Desiccant   %s\n"
              "Firmware    %s   Loop max %lu ms",
              toProbe, fromProbe, chamber, chipText, relays, pressure, pressureAvg,
              stateMachine.ventGoodPulses(), stateMachine.ventBadPulses(), purge, stops,
+             runStateBeadsWet() ? "LOCKED: needs a full Recharge" : "ok",
              FIRMWARE_VERSION, (unsigned long)mainLoopMaxMs());
     lv_label_set_text(adminBody, body);
 }
