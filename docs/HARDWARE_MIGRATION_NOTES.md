@@ -201,3 +201,10 @@ Every load COM -> NO.
 Unverified before power-up: the board's DC input range (read the label), the relay state at power-up (TCA9554 pins
 start as inputs, expected off), and whether the Type-C port is native USB (the header image suggests it). The first
 firmware should be run with no loads connected.
+
+Update 2026-12-03: all three checked. DC input label 7-36 V (the user will feed 12 V). Relays stay off at power-up.
+The Type-C is native USB. Results in docs/PROJECT_NOTES.md (2026-12-03). The sensor plan has since moved to I2C
+(TCA9548A mux, ADS1115, DFRobot SEN0343); the direct-pin table above is superseded for the sensors.
+Power for the sensors from the board (user plan): 3V3 and GND from the header suit every planned sensor (SHT40,
+TCA9548A, ADS1115 and the LWLP5000 die are 3.3 V parts; the LWLP5000 itself is 3.6 V max). Unverified: whether the
+header has a 5 V pin and how much current the board's 3V3 can spare.
