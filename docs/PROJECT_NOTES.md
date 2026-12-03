@@ -889,3 +889,22 @@ in 2 min and 104 F in 5 min; 175 F start rose 43 F in 2 min; 222 F start rose 17
   Admin now shows a "Desiccant" line (ok / LOCKED). Not seen on the panel; the extra line may crowd the buttons.
   Backup before this flash: Documents\AeroSentry firmware backups\2026-12-03-before-clear-lock (36b719f rebuilt, and a
   full flash read with settings).
+
+## 2026-12-03: 8DI-8RO first power-up, bring-up firmware (no loads)
+
+- Board: USB serial = MAC E8:F6:0A:D7:15:A4 (COM11 here). Type-C is native USB (303A:1001), so GPIO 43/44 are free.
+  ESP32-S3 rev v0.2, 16 MB quad flash, no PSRAM in the chip features. Factory partition table: nvs, otadata,
+  app0 3M, app1 3M, ffat ~10M, coredump. Factory backup (boot area + app0, the active slot):
+  Documents\AeroSentry firmware backups\2026-12-03-8di8ro-factory.
+- Onboard I2C confirmed: SDA 42, SCL 41. TCA9554 at 0x20, PCF85063 at 0x51, nothing else.
+- Relays confirmed (user heard 8 clicks in order): TCA9554 bit 0-7 = RO1-RO8, active high. Read-back of the output
+  register and the pins matched every write.
+- Real power-up state (USB unplugged 10 s): config 0xFF (all inputs), output 0xFF, pins 0x00; no relay clicked (user).
+  The output register starts at 0xFF, so the firmware must write output 0x00 BEFORE making the pins outputs, or all
+  eight relays pull in at once. The bring-up does it in that order; the full firmware must too.
+- RTC: loses the time when unpowered (no backup battery yet): reads 2000-01-01 with the oscillator-stopped flag set.
+  Setting it clears the flag and it keeps time while powered.
+- Open thermistor pin (GPIO 1, nothing wired) floats: once read 220 mV (a believable 18 C), after the power cycle 34 mV
+  (rejected). A floating input can pass as a room temperature; the fitted 10k divider pulls an open NTC to 0 mV.
+- tools/bringup_session.py: scripted serial session (commands with a colon need an explicit ":N" wait suffix).
+- Still unverified: the DC input range on the label, header pin numbers (nothing wired to the header yet).
