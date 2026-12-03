@@ -923,3 +923,10 @@ in 2 min and 104 F in 5 min; 175 F start rose 43 F in 2 min; 222 F start rose 17
   throughout, so not a reference shift. Cause unknown: pump stopped, a valve dropped back (the known wrong-valve
   signature is about 2,000), or a hose off upstream of the sensor tee. Needs a look at the hardware.
 - Chamber readings rejected 65 of 24,198 (0.27%, short test 1.2%); no sensor dropouts; 314 good vent pulses before it.
+- **Cause found (user, 2026-12-03 08:30):** a chamber end cap had pushed off. The new short-chamber caps are printed in
+  PPA-CF (the old ones were PA6-CF); their O-rings are loose when the cap is hot and tight when cold. The vent check
+  did its job: the 07:06 mid-pulse collapse and both S09 stops were this leak. Water-dip check of the vent sensor
+  (08:19-08:21) read +640k and +535k counts with the tube under water: the sensor is fine. Rough scale 700-1,300
+  counts per Pa (depths not confirmed), so normal vent pulses are only about 35-115 Pa.
+  Inlet-side cap (pump side, highest pressure). Secured temporarily; the user will redesign with a tie between the
+  two caps so the O-rings only seal. The 24 h test restarts with the same build and capture.
