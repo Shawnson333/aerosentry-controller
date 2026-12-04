@@ -930,3 +930,20 @@ in 2 min and 104 F in 5 min; 175 F start rose 43 F in 2 min; 222 F start rose 17
   counts per Pa (depths not confirmed), so normal vent pulses are only about 35-115 Pa.
   Inlet-side cap (pump side, highest pressure). Secured temporarily; the user will redesign with a tie between the
   two caps so the O-rings only seal. The 24 h test restarts with the same build and capture.
+
+## 2026-12-03 evening: 24 h run ended S20 on one bad pressure reading; what "dry" means at temperature
+
+- Restarted 08:51:21 (24 h test build). S20 VENT_BLOCKED at 16:43:05: one packet 64 ms after Pump ON read +1.63M;
+  the rest of that pulse was a normal +53k (403 good pulses before it). 23 single-reading spikes in 39,026 packets:
+  near-zero reads with nothing switching (HX711 read errors on the node), and 2-6M jumps within 0.06-1.2 s of the
+  pump switching, twice with the node's shunt input spiking too (pump electrical noise at the node, unverified).
+  Judging a pulse by its peak lets one spike fake S20 (or hide a NO FLOW). Proposed fix: judge on the median of the
+  pulse readings. User decision: wait until the new pressure sensor (SEN0343) is in. tools/find_pressure_spikes.py.
+- Moisture (tools/recharge_moisture.py, LOG lines with the pump on): exhaust vapour pressure 8.55 kPa (dew 109 F) at
+  10:00 falling to 4.26 kPa (dew 86 F) at 16:00; From-Engine probe 2.1 kPa (dew 65 F) all day. Exhaust/intake ratio
+  4.06, 3.61, 3.09, 2.76, 2.43, 2.24, 2.00: the beads were still giving off water, more slowly each hour.
+- The 15% RH target is read at the hot exhaust (about 125 F). RH there is relative to 125 F, not to the room. Fully
+  dry beads give exhaust air with the same water as the incoming air, which at 125 F is about 6% RH for 70 F / 30%
+  room air but about 15.5% RH for the From-Engine probe's 2.1 kPa. So the target depends on the weather and can be
+  unreachable on a humid day. **Unverified:** what air the From-Engine probe really sees during a recharge.
+- After cooling the user read 11% and 7% (both probes): the beads were dry enough to dry the loop.
