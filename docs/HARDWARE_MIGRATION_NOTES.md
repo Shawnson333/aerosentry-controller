@@ -224,3 +224,12 @@ SHT40, 2 ambient (SHT40 or SHT31, user still choosing; mount away from the unit'
 cancels the supply). SEN0343 on 3V3 unless its board says 5 V is fine; port T (high) to the tee, bottom port open,
 sensor above the tee. Flyback diodes across the pump and both valve coils. Header pins unverified (image only).
 Bring-up firmware for this plan: bringup/8di8ro (builds; not flashed or run against hardware yet).
+
+Mux board chosen (user, 2026-12-04): "I2C Expansion Board" TCA9548A with a RESET pin. Its schematic: R1 10k pull-up on
+RESET, R2/R3 10k pull-ups on the input SDA/SCL to VCC, A0-A2 set by SW1-SW3 (set all to GND = 0x70), channel headers
+J1-J8 = GND, VCC, SCL, SDA with NO pull-ups on the channels. Wiring: VCC to 3V3, SDA GPIO 1, SCL GPIO 2, RESET GPIO 21.
+J1 ch0 To-Engine, J2 ch1 From-Engine, J3 ch2 ambient, J4 ch3 SEN0343, J5 ch4 ADS1115.
+Channel pull-ups (user decision): none added for now, to keep assembly simple; the SHT40 probes have a small board in
+the housing that likely carries them. Through the mux a channel high may only reach about 2.4-2.6 V without its own
+pull-up (SHT40 needs about 2.3 V). If a channel reads unreliably (missed readings, CRC errors, scan gaps), the first
+fix is 10k SDA and SCL to 3V3 on that channel.
