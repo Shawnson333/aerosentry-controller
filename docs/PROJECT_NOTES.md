@@ -947,3 +947,15 @@ in 2 min and 104 F in 5 min; 175 F start rose 43 F in 2 min; 222 F start rose 17
   room air but about 15.5% RH for the From-Engine probe's 2.1 kPa. So the target depends on the weather and can be
   unreachable on a humid day. **Unverified:** what air the From-Engine probe really sees during a recharge.
 - After cooling the user read 11% and 7% (both probes): the beads were dry enough to dry the loop.
+
+## 2026-12-04: recharge testing paused, 8DI-8RO I2C sensor bus planned
+
+- User decision: pause recharge tests; the next one runs on the new hardware with the new sensors and calibrations.
+  Wanted then: one uninterrupted 24 h run; a hot-phase stop rule from exhaust vs ambient moisture plus a max time;
+  the cool-down check stays the real proof (cool loop air 11% and 7% after about 14 h hot).
+- Sensor bus moved off GPIO 47/48 (SD card kept for logging): SDA 1, SCL 2, mux RESET 21. Mux: TCA9548A "I2C
+  Expansion Board" (RESET pin, 10k pull-ups on the input side only). Channel pull-ups not fitted for now (user).
+  Full plan in HARDWARE_MIGRATION_NOTES (2026-12-04).
+- bringup/8di8ro rewritten for the I2C plan (bf67fd2): mux scan per channel (including 0x00 on the pressure channel),
+  SHT40/SHT31 auto-detect, dew points, ADS1115 ratiometric NTC, SEN0343 in Pa with a fast "press" stream for the
+  water-column calibration. Builds; not flashed; nothing wired yet.
