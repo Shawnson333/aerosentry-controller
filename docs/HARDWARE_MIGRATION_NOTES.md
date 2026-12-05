@@ -208,3 +208,19 @@ The Type-C is native USB. Results in docs/PROJECT_NOTES.md (2026-12-03). The sen
 Power for the sensors from the board (user plan): 3V3 and GND from the header suit every planned sensor (SHT40,
 TCA9548A, ADS1115 and the LWLP5000 die are 3.3 V parts; the LWLP5000 itself is 3.6 V max). Unverified: whether the
 header has a 5 V pin and how much current the board's 3V3 can spare.
+
+## 2026-12-04: I2C sensor wiring plan (user agreed; supersedes the direct-pin sensor table above)
+
+| Signal | GPIO | Header pin | Note |
+|---|---|---|---|
+| Sensor bus SDA / SCL | 1 / 2 | 23 / 25 | Second I2C controller, 100 kHz. Pull-ups to 3V3 only |
+| TCA9548A RESET | 21 | 22 | Active low, 10k pull-up to 3V3; firmware can reset a stuck bus |
+| Free | 3, 43, 44 | 27, 13, 15 | 43 carries ROM boot text at reset |
+| SD card | 47, 48 | 26, 28 | Kept for the logger (user, 2026-12-04) |
+
+TCA9548A at 0x70 (A0-A2 to GND) is the only device on the main side. Channels: 0 To-Engine SHT40, 1 From-Engine
+SHT40, 2 ambient (SHT40 or SHT31, user still choosing; mount away from the unit's heat), 3 SEN0343 alone (address
+0x00), 4 ADS1115 (ADDR to GND, 0x48), 5-7 spare. ADS1115: 3V3 - NTC - A0 - 10k - GND, and A1 to 3V3 (ratio
+cancels the supply). SEN0343 on 3V3 unless its board says 5 V is fine; port T (high) to the tee, bottom port open,
+sensor above the tee. Flyback diodes across the pump and both valve coils. Header pins unverified (image only).
+Bring-up firmware for this plan: bringup/8di8ro (builds; not flashed or run against hardware yet).

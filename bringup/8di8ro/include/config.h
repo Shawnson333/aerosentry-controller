@@ -1,48 +1,45 @@
 #ifndef BRINGUP_CONFIG_H
 #define BRINGUP_CONFIG_H
 
-/* Pins from the 2026-11-29 table in docs/HARDWARE_MIGRATION_NOTES.md.
-   UNVERIFIED: taken from Waveshare's header image only, not a schematic. */
+/* 8DI-8RO bring-up, I2C sensor plan (user, 2026-12-04).
+   Header pin numbers come from Waveshare's header image only (unverified). */
 
-/* Onboard I2C: TCA9554 relay expander and PCF85063 RTC. Waveshare's demo uses
-   SDA 42 / SCL 41 (unverified); the bring-up tries the swapped order too and
-   reports which one found the TCA9554. */
+/* Onboard I2C (confirmed 2026-12-03): TCA9554 relays and PCF85063 RTC only. */
 #define ONBOARD_SDA_PIN     42
 #define ONBOARD_SCL_PIN     41
 #define TCA9554_ADDR        0x20
 #define PCF85063_ADDR       0x51
 
-/* Probe buses. Both probes answer at 0x44, so they stay on separate wires and
-   share I2C controller 1 by re-pinning before each read. */
-#define TO_SDA_PIN          47   // SD card lines: leave the SD slot empty
-#define TO_SCL_PIN          48
-#define FROM_SDA_PIN        43   // UART0 TX: the ROM prints boot text here at reset
-#define FROM_SCL_PIN        44
-#define PROBE_I2C_HZ        100000
+/* Sensor I2C bus on the second controller. GPIO 47/48 stay with the SD card. */
+#define SENSOR_SDA_PIN      1    // header pin 23
+#define SENSOR_SCL_PIN      2    // header pin 25
+#define SENSOR_I2C_HZ       100000
+#define MUX_RESET_PIN       21   // header pin 22, active low, 10k pull-up to 3V3
+#define TCA9548A_ADDR       0x70
 
-/* HX711 vent pressure module, 3.3 V only. */
-#define PRESSURE_DOUT_PIN   2
-#define PRESSURE_SCK_PIN    21
-#define PRESSURE_READY_TIMEOUT_MS 150UL
+/* Mux channels. Every sensor sits on its own channel; only the mux is on the main side. */
+#define CH_TO_ENGINE        0    // SHT40
+#define CH_FROM_ENGINE      1    // SHT40
+#define CH_AMBIENT          2    // SHT40 or SHT31
+#define CH_PRESSURE         3    // DFRobot SEN0343 (LWLP5000-5XD), address 0x00, alone
+#define CH_ADC              4    // ADS1115, ADDR to GND
 
-/* Chamber NTC on ADC1: 3V3 -- 100K NTC 3950 -- GPIO 1 -- 10k -- GND. */
-#define THERMISTOR_ADC_PIN  1
+#define ADS1115_ADDR        0x48
+#define LWLP_ADDR           0x00
+
+/* Chamber NTC on the ADS1115: 3V3 -- NTC -- A0 -- 10k -- GND, and A1 tied to 3V3.
+   The ratio A0/A1 cancels the supply voltage. */
 #define NTC_SERIES_OHMS     10000.0f
 #define NTC_R0_OHMS         100000.0f
 #define NTC_BETA            3950.0f
 #define NTC_T0_C            25.0f
-#define NTC_VCC             3.3f
-#define NTC_MAX_SPREAD_MV   150
 
-/* Relay order (user, 2026-11-29). RO1 is TCA9554 bit 0 (unverified). */
 static const char *const RELAY_NAMES[8] = {
     "RO1 pump", "RO2 heater", "RO3 fan", "RO4 To-Engine valve",
     "RO5 From-Engine valve", "RO6 AUX engine heater", "RO7 AUX accessory", "RO8 spare"};
 
-/* Bring-up never holds a relay: every pulse ends on its own. */
 #define RELAY_PULSE_MS      1000UL
 #define RELAY_SWEEP_GAP_MS  1000UL
-
 #define STATUS_INTERVAL_MS  2000UL
 
 #endif
