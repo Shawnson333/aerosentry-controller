@@ -6,3 +6,6 @@
 
 # live serial captures are large and still growing; commit a finished one on purpose
 captures/recharge*.txt
+
+# Python bytecode from tools/ and its tests
+__pycache__/

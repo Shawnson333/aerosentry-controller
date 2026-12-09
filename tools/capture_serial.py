@@ -3,6 +3,8 @@ import argparse
 import time
 import serial
 
+from serialutil import open_quiet
+
 parser = argparse.ArgumentParser()
 parser.add_argument("--port", default="COM4")
 parser.add_argument("--seconds", type=float, default=12.0)
@@ -17,7 +19,8 @@ try:
     while time.monotonic() < deadline:
         if port is None:
             try:
-                port = serial.Serial(args.port, 115200, timeout=0.2)
+                # Opened with DTR/RTS low: opening must not reset the board (only --reset does).
+                port = open_quiet(args.port, timeout=0.2)
                 print("\n[serial connected]")
                 if reset_pending:
                     reset_pending = False

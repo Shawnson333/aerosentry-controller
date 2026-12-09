@@ -9,6 +9,7 @@ ESP32-S3 Arduino/PlatformIO controller for a hangar engine dehumidifier (mains h
 
 ## Checks (PowerShell, repo root; $pio / $py = %USERPROFILE%\.platformio\penv\Scripts\pio.exe / python.exe)
 - Fast: `& $py tools/host_test.py [--only <title>]` after any logic change; add a scenario in `test/host/test_controller.cpp`.
+- Tools: `& $py tools/test_tools.py` after changing anything in `tools/` (no board, no port).
 - Builds: `& $pio run` (controller), `-d nodes/heltec-sensor`, `-d nodes/heltec-radio`, `-d bringup/8di8ro`.
 - Path-scoped rules load from `.github/instructions/`: safety, hardware, ui, tools.
 

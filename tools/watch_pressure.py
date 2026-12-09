@@ -13,8 +13,14 @@ import argparse
 import os
 import tempfile
 import time
+from datetime import datetime
 
 import serial
+
+
+def stamp():
+    # With milliseconds, so tools/find_pressure_spikes.py can line spikes up with relay switches.
+    return datetime.now().strftime("%H:%M:%S.%f")[:-3]
 
 
 def open_port(name):
@@ -46,14 +52,14 @@ def main():
                 if port is None:
                     try:
                         port = open_port(args.port)
-                        out.write("%s [serial connected]\n" % time.strftime("%H:%M:%S"))
+                        out.write("%s [serial connected]\n" % stamp())
                     except (serial.SerialException, OSError):
                         time.sleep(0.5)
                         continue
                 try:
                     raw = port.readline()
                 except (serial.SerialException, OSError):
-                    out.write("%s [serial disconnected; waiting for reconnect]\n" % time.strftime("%H:%M:%S"))
+                    out.write("%s [serial disconnected; waiting for reconnect]\n" % stamp())
                     try:
                         port.close()
                     except (serial.SerialException, OSError):
@@ -62,7 +68,7 @@ def main():
                     continue
                 text = raw.decode("utf-8", "replace").rstrip("\r\n")
                 if text:
-                    out.write("%s %s\n" % (time.strftime("%H:%M:%S"), text))
+                    out.write("%s %s\n" % (stamp(), text))
         except KeyboardInterrupt:
             pass
         finally:

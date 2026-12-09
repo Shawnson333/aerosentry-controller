@@ -12,6 +12,7 @@ Usage:
     python tools/host_test.py -v       # also print the controller's serial log
 """
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -49,8 +50,8 @@ def main():
         print("No host C++ compiler found. Run:")
         print('  pio pkg install -g --tool "platformio/toolchain-gccmingw32"')
         return 2
-    out_dir = Path(tempfile.gettempdir()) / "aerosentry-host-test"
-    out_dir.mkdir(exist_ok=True)
+    # A folder per run: two runs at once (or a leftover exe still locked) cannot collide on one fixed path.
+    out_dir = Path(tempfile.mkdtemp(prefix="aerosentry-host-test-"))
     exe = out_dir / ("host_test.exe" if os.name == "nt" else "host_test")
     env = dict(os.environ)
     env["PATH"] = str(compiler.parent) + os.pathsep + env.get("PATH", "")
@@ -62,12 +63,15 @@ def main():
         *[str(ROOT / source) for source in SOURCES],
         "-o", str(exe),
     ]
-    print("Building host test with", compiler.name)
-    build = subprocess.run(command, env=env)
-    if build.returncode != 0:
-        return build.returncode
-    run = subprocess.run([str(exe), *sys.argv[1:]], env=env)
-    return run.returncode
+    try:
+        print("Building host test with", compiler.name)
+        build = subprocess.run(command, env=env)
+        if build.returncode != 0:
+            return build.returncode
+        run = subprocess.run([str(exe), *sys.argv[1:]], env=env)
+        return run.returncode
+    finally:
+        shutil.rmtree(out_dir, ignore_errors=True)
 
 
 if __name__ == "__main__":

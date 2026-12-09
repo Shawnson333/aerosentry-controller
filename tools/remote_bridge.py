@@ -290,6 +290,36 @@ def send_once(name, on_min, off_hr, target, auto_recharge):
     return {"ok": False, "accepted": False, "text": "No acknowledgement from the Waveshare."}
 
 
+def _inside(path, folder):
+    try:
+        path.relative_to(folder)
+        return True
+    except ValueError:
+        return False
+
+
+def resolve_request_file(root, url_path):
+    """The file to serve for a request path, or None.
+
+    Nothing outside `root` is ever served, except .csv files in root's parent folder (the history page asks for
+    /hangar.csv). The check is on the resolved path, so "..", backslashes, absolute paths and a sibling folder
+    that merely starts with the same name ("web2") are all refused.
+    """
+    relative = url_path.lstrip("/")
+    try:
+        root = root.resolve()
+        candidate = (root / relative).resolve()
+        if _inside(candidate, root) and candidate.is_file():
+            return candidate
+        parent = root.parent
+        candidate = (parent / relative).resolve()
+        if candidate.suffix == ".csv" and _inside(candidate, parent) and candidate.is_file():
+            return candidate
+    except (ValueError, OSError):  # a NUL byte or an invalid name
+        pass
+    return None
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
         return
@@ -322,15 +352,10 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == "/":
             path = "/index.html"
-        file_path = (ROOT / path.lstrip("/")).resolve()
-        if not str(file_path).startswith(str(ROOT)) or not file_path.is_file():
-            # If requesting CSV or log file from root workspace
-            ws_path = (ROOT.parent / path.lstrip("/")).resolve()
-            if ws_path.is_file() and ws_path.suffix == ".csv":
-                file_path = ws_path
-            else:
-                self.send_error(404)
-                return
+        file_path = resolve_request_file(ROOT, path)
+        if file_path is None:
+            self.send_error(404)
+            return
         kind = "text/html" if file_path.suffix == ".html" else "text/csv" if file_path.suffix == ".csv" else "text/plain"
         body = file_path.read_bytes()
         self.send_response(200)

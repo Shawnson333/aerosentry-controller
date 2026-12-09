@@ -1037,3 +1037,28 @@ in 2 min and 104 F in 5 min; 175 F start rose 43 F in 2 min; 222 F start rose 17
   second while it is shown.
 - Host simulation: 3 new scenarios (clock re-anchor across the wrap, relay test pulse vs the fan, stale heat-request
   number). Each fails with its fix reverted.
+
+## 2026-12-09: tools fixes from the audit (nothing flashed, no port opened)
+
+- `tools/find_pressure_spikes.py`: packets whose pressure flag is clear ("press 0") are skipped instead of read as
+  spikes; stamps with or without milliseconds are read (`watch_pressure.py` now writes milliseconds too);
+  `--from/--to` work across midnight (new `tools/logtime.py`). On the 24 h capture it still finds the same 28 spikes in
+  59,772 packets as before.
+- `tools/recharge_moisture.py`: LOG lines with an RH of 0 or below (or above 100) are skipped and counted, so a probe
+  that was not reading no longer crashes `log` or divides by zero; hours after midnight are kept apart (the 24 h run
+  was folded onto 12 hours); the exhaust/intake table for the 24 h capture is unchanged (4.06 ... 2.00).
+- `tools/remote_bridge.py`: the request path is resolved and checked against the web folder (`resolve_request_file`).
+  Before, a `..` path could read a `.csv` outside the repo, and a sibling folder starting with the same name passed.
+  Only `.csv` files in the repo root (the history page's `/hangar.csv`) are served from outside `web/`.
+- `tools/host_test.py`: each run builds in its own temp folder and removes it; two runs at once, or an exe still
+  locked, no longer collide on one fixed path.
+- `tools/bringup_session.py`: `--cmd "text@N"` is an unambiguous wait. `time 12:30` and `settime ... 12:30:00` are now
+  sent whole (they used to be cut at the colon and wait 30 s or 0 s); `settime ... 12:30:00:3` and `sweep:20` still
+  work. A port that does not open, does not come back after `--reset`, or drops mid-session ends the session with a
+  note and a non-zero exit instead of a traceback.
+- `tools/capture_serial.py`, `peek_port.py`, `reset_and_peek.py` open the port with DTR/RTS low (new
+  `tools/serialutil.py`), and reconnect when the native-USB port drops. `capture_serial.py` used to open it with the
+  default lines, which can reset the board. **Not tried on a board:** no serial port was opened in this batch.
+- New `tools/test_tools.py` (29 tests, standard library). Each fix's test fails with the fix removed. `.gitignore` now
+  ignores `__pycache__/`. Not done: folding `capture_serial.py` into the stamped version and `peek_port.py` into
+  `reset_and_peek.py`; the command lines stay as documented.

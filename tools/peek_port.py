@@ -1,24 +1,16 @@
-"""Read a few seconds from a USB serial port without pulsing DTR/RTS."""
+"""Read a few seconds from a USB serial port without pulsing DTR/RTS.
+
+Usage: python tools/peek_port.py COM4 [seconds=5]
+Reconnects if the port drops. Never resets the board.
+"""
 import sys
-import time
 
-import serial
+from serialutil import stream
 
-port = sys.argv[1]
-seconds = float(sys.argv[2]) if len(sys.argv) > 2 else 5
-ser = serial.Serial()
-ser.port = port
-ser.baudrate = 115200
-ser.timeout = 0.3
-ser.dtr = False
-ser.rts = False
-ser.open()
-ser.dtr = False
-ser.rts = False
-end = time.time() + seconds
-while time.time() < end:
-    raw = ser.readline()
-    if raw:
-        sys.stdout.write(raw.decode("utf-8", "replace"))
-        sys.stdout.flush()
-ser.close()
+if __name__ == "__main__":
+    if len(sys.argv) < 2:
+        sys.exit("usage: peek_port.py PORT [seconds]")
+    ok = stream(sys.argv[1], float(sys.argv[2]) if len(sys.argv) > 2 else 5)
+    if not ok:
+        print("Could not open %s." % sys.argv[1], file=sys.stderr)
+    sys.exit(0 if ok else 1)
