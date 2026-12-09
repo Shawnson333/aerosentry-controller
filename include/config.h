@@ -199,7 +199,7 @@
    pressure reading (S08 if it goes missing). Cool down and safety pulses
    are judged too. */
 #define VENT_PRESSURE_CHECK_ENABLED  1
-#define VENT_PRESSURE_MIN_STEP      10000   // Raw counts a pulse must rise above the pump-off reference just before it (was 20000 until 2026-11-25; the soft vent line gave a steady ~21000, a wrong valve gives ~2000)
+#define VENT_PRESSURE_MIN_STEP      20000   // Raw counts a pulse must rise above the pump-off reference just before it (user, 2026-12-09: 20000 is the HX711 gate; it was 10000 from 2026-11-25 over a suspected problem. A wrong valve gives ~2000)
 #define VENT_PRESSURE_BLOCKED_STEP  500000  // A rise this big means the vent line is blocked (S20), not flowing
 /* Reference taken before every pump pulse (2026-11-25): the median of the pump-off readings from the last
    VENT_REF_WINDOW_MS. It replaces the running average, which drifted away from the real idle level as the

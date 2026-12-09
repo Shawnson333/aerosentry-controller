@@ -959,3 +959,14 @@ in 2 min and 104 F in 5 min; 175 F start rose 43 F in 2 min; 222 F start rose 17
 - bringup/8di8ro rewritten for the I2C plan (bf67fd2): mux scan per channel (including 0x00 on the pressure channel),
   SHT40/SHT31 auto-detect, dew points, ADS1115 ratiometric NTC, SEN0343 in Pa with a fast "press" stream for the
   water-column calibration. Builds; not flashed; nothing wired yet.
+
+## 2026-12-09: restore point before the 8DI-8RO port (nothing flashed)
+
+- User decisions: recharge target stays 240 F (off at 240, on at 235). `VENT_PRESSURE_MIN_STEP` back to 20,000 counts
+  (it was 10,000 since 2026-11-25 over a suspected problem). This commit is tagged `pre-8di8ro-port` as the rollback
+  point for the Waveshare 4.3 + Heltec HX711 hardware. The SEN0343 (Pa) replaces the HX711 counts in the port, so a
+  new threshold gets picked there.
+- Host simulation passes at 20,000 (see the commit). **Unverified on hardware:** pulse rises on 2026-11-25 were only
+  21,000-28,000 (2026-12-03 runs about 53,000), and the purge's running check uses the same 20,000 for a whole 5 min
+  segment. On the old hardware, check one recharge's pulse and purge steps before trusting this build.
+- The controller on COM4 still runs the 24 h TEST build from before this change.
