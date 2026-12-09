@@ -4,7 +4,7 @@ Everything below is built and passes the host simulation (`python tools/host_tes
 are done, the rest is open. Work top to bottom. Record each result (date,
 pass/fail, log file) in the Result column or in `docs/PROJECT_NOTES.md`.
 
-House rules: capture logs, do not poll them; pin the upload port; nothing is flashed until the user says so.
+Rules for flashing and logs: `.github/copilot-instructions.md`.
 
 ## 0. Before flashing
 

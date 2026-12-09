@@ -3,7 +3,8 @@
 Hangar-based aircraft-engine dehumidifier controller. Firmware version `1.0.0-beta.1` (`FIRMWARE_VERSION` in
 `include/config.h`).
 
-Start here: `HANDOFF.md` (full context), `docs/BENCH_TEST_CHECKLIST.md` (what still has to be proven on the
+Start here: `NEXT_SESSION.md` (current state), `.github/copilot-instructions.md` (rules), `docs/HANDOFF.md` (design
+history), `docs/BENCH_TEST_CHECKLIST.md` (what still has to be proven on the
 hardware), `docs/ERROR_CODES.md` (every stop code), `docs/PROJECT_NOTES.md` (dated engineering log).
 
 ## Hardware

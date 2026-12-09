@@ -189,11 +189,11 @@
    valve did not open, so the regen exhaust is not leaving the system.
    The raw reading is logged every packet so the curve can be studied.
 
-   Ambient baseline (2026-11-20): sample ambient every 30 s while the pump is
-   OFF (heating and inter-pulse waits). The baseline is a running average of
-   those samples, re-learned on every recharge cycle, so barometric drift
-   cannot fake a good step. A pulse is "good" only if the raw reading rises
-   to >= baseline + 10,000 counts at any point during the 10 s pump pulse.
+   Reference (2026-11-25): before each pulse the median of the pump-off readings
+   from the last VENT_REF_WINDOW_MS is taken (freezeVentReference() in
+   statemachine.cpp), so barometric drift cannot fake a good step. A pulse is
+   "good" only if the raw reading rises to >= that reference +
+   VENT_PRESSURE_MIN_STEP at any point during the pump pulse.
    One pulse without the step stops the cycle (S09). Since 2026-11-24 the
    check fails closed: no recharge, and no pump pulse, without a fresh
    pressure reading (S08 if it goes missing). Cool down and safety pulses

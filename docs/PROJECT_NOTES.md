@@ -1,7 +1,7 @@
 # AeroSentry Project Notes
 
 Newest sections are at the end. The latest is "2026-11-24 v1 beta build". Several older sections are stale;
-`HANDOFF.md` section 4 lists them, and where a note and the code disagree, the code wins.
+`docs/HANDOFF.md` section 4 lists them, and where a note and the code disagree, the code wins.
 
 ## Audit restoration — 2026-11-20 (logger disabled + display restored)
 
@@ -700,7 +700,7 @@ sample fix, so the first reading of each cycle was old chamber air.
 - Magenta/yellow flicker on about 1 in 10 page changes. The background is navy 0x0A1628 in every build.
 - The bridge `/api/status` keeps reporting a stale `Recharge` mode. Do not trust it for controller state.
 
-**Handoff:** `HANDOFF.md` and `.github/copilot-instructions.md` were written from an audit of the files on disk. No firmware source, header or `platformio.ini` was changed for them. Nothing from the 2026-11-20 to 2026-11-23 work is committed: 16 files are modified and `tools/peek_port.py` and `tools/reset_and_peek.py` are untracked on `main` at `accffcb`.
+**Handoff:** `docs/HANDOFF.md` and `.github/copilot-instructions.md` were written from an audit of the files on disk. No firmware source, header or `platformio.ini` was changed for them. Nothing from the 2026-11-20 to 2026-11-23 work is committed: 16 files are modified and `tools/peek_port.py` and `tools/reset_and_peek.py` are untracked on `main` at `accffcb`.
 
 ## 2026-11-24 v1 beta build (nothing flashed)
 
@@ -758,7 +758,7 @@ Run 2 ran 10.3 h with no stop and no crash (grace-30 build, without the sample f
   prints an I2C bus scan.
 - Sensor node sends every packet twice, 30 ms apart; the controller keeps the first copy (same sequence
   number). Packet layout unchanged.
-- Auto dryer start now prints `Auto phase 4`. It did not before, so the post-flash check in `HANDOFF.md` would
+- Auto dryer start now prints `Auto phase 4`. It did not before, so the post-flash check in `docs/HANDOFF.md` would
   have looked like a failure.
 - Cleanup: retired trend check, unused members and defines, `RECHARGE_TEST_MODE`, initializer order, named
   colors, stale comments. Tools take ports and paths as arguments. The XIAO node moved to `archive/`.
@@ -1001,3 +1001,13 @@ in 2 min and 104 F in 5 min; 175 F start rose 43 F in 2 min; 222 F start rose 17
 - Host simulation: 7 new scenarios (S21 restart, S16 Stop: line, resume gate, recharge and dryer across the millis()
   wrap, old purge, recharge entry). Each fails with its fix reverted. The harness loops and the fake RTC are now
   wrap-safe. **Not verified on hardware.**
+
+## 2026-12-09: instruction files restructured (docs only, nothing flashed)
+
+- `.github/copilot-instructions.md` is now the only always-loaded rules file (working budget, repo map, stop-and-ask
+  rules). Path-scoped rules moved to `.github/instructions/` (safety, hardware, ui, tools), each with a narrow `applyTo`.
+- `HANDOFF.md` moved to `docs/HANDOFF.md` as design history (pin tables, file tree, command list, rules and
+  environment sections removed; the code, `platformio.ini` and `README.md` are the sources). `NEXT_SESSION.md` keeps
+  state only. `CLAUDE.md` is a one-line pointer. `.gitattributes` added (`* text=auto`).
+- The old always-loaded text is in git history (commit before this one). Nothing in the rules was relaxed; values the
+  rules quoted are now named by their `config.h` constant.

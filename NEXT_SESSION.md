@@ -1,5 +1,6 @@
 # Where we left off (2026-12-04)
 
+Current state only. Rules live in `.github/copilot-instructions.md` and `.github/instructions/`.
 Branch `v1-beta` on GitHub (main is older; not touched). Read this, then the 2026-12-03 and 2026-12-04 entries at the
 end of `docs/PROJECT_NOTES.md`, then the 2026-12-04 sections at the end of `docs/HARDWARE_MIGRATION_NOTES.md`.
 
@@ -44,16 +45,7 @@ end of `docs/PROJECT_NOTES.md`, then the 2026-12-04 sections at the end of `docs
 - Sensor node F8:5B:1B:BF:3F:EC unchanged. Bridge Heltec 10:BD:A3:5A:7C:94 was unplugged for USB room.
 - Backups: Documents\AeroSentry firmware backups (2026-12-03-before-clear-lock, -before-24h-test, -8di8ro-factory).
 
-## Working rules the user set
-- Never flash, start or stop a bench test without being told; always pin the upload port (check the USB serial number:
-  controller 94:A9:90:DF:BB:54, node F8:5B:1B:BF:3F:EC, bridge 10:BD:A3:5A:7C:94, 8DI-8RO E8:F6:0A:D7:15:A4).
-  Back up a board before flashing it (boot area + active app is the quick option; a full read is about 30 min).
-- Capture serial logs, do not poll them. Run the full sim once (about 4 min), read once.
-- Say plainly what is unverified. Every distinct error state gets its own message and code.
-- Keep replies short. No backslashes through a heredoc (they collapse; use the Write/Edit tools), long heredocs fail,
-  check that every replace matched. System Python has no pyserial: use ~/.platformio/penv/Scripts/python.exe.
-
 ## Picking up on another computer
 `git clone https://github.com/Shawnson333/aerosentry-controller.git`, `git checkout v1-beta`, install PlatformIO.
-Host sim needs `pio pkg install -g --tool "platformio/toolchain-gccmingw32"`. Serial captures in `captures/` are
-git-ignored; firmware backups live in Documents, not in git.
+Host sim needs `pio pkg install -g --tool "platformio/toolchain-gccmingw32"`. Serial captures live in `captures/` (only
+`recharge*.txt` is git-ignored); firmware backups live in Documents, not in git.

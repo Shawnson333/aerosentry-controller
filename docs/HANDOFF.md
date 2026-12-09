@@ -1,25 +1,15 @@
-# AeroSentry Controller: Handoff
+# AeroSentry Controller: design history
 
-Written 2026-11-23 by the previous agent (Cline). **Updated 2026-11-24 by Claude** after the v1 beta build:
-branch `v1-beta`, firmware `1.0.0-beta.1`. Repo: `https://github.com/Shawnson333/aerosentry-controller`.
+Written 2026-11-23 by the previous agent (Cline), updated 2026-11-24 by Claude after the v1 beta build.
+Repo: `https://github.com/Shawnson333/aerosentry-controller`.
 
-**How far to trust this file.** Every pin, constant, path and behavior below was read from the files on disk.
-Anything that could not be checked is marked **Unverified**. Where an older document disagrees with the code, the
-code wins, and the stale document is listed in section 4.
+**Read when:** you need the design rationale, hardware facts or the dead ends. It is NOT the current state
+(`NEXT_SESSION.md`) and NOT the rules (`.github/copilot-instructions.md`). Statements are true as of their date;
+where this file and the code disagree, the code wins. Pin numbers, thresholds, build commands, the file tree and the
+environment table were removed on 2026-12-09: read `include/config.h`, `platformio.ini` and `README.md`.
 
-## READ THIS FIRST
-
-1. **The v1 beta is flashed (2026-11-24) but mostly unproven.** Controller and sensor node run branch `v1-beta`;
-   boot checks passed. Everything else is open in `docs/BENCH_TEST_CHECKLIST.md`. Rollback images of the old
-   firmware are in `Documents\AeroSentry firmware backups\2026-11-24-before-v1-beta`.
-2. **Do not flash again until the user says so.** The Waveshare's CH422G answers at the relay board's address
-   (proven 2026-11-24): never read the relay board and trust the result; the driver only writes.
-3. The COM4 disconnect at 22:46:15 on 2026-11-23 was the user unplugging the board. Auto dryer run 2 ran 10.3 h
-   cleanly.
-4. **User working style:** capture logs, do not poll or monitor; say plainly what is unverified; never flash
-   without being told; always pin the upload port; do not guess.
-5. Before changing controller logic, run `python tools/host_test.py` (section 4). It runs the real state machine
-   against simulated sensors, relays and a chamber, and checks the safety invariants at every step.
+Hardware note kept from the old "read this first": the Waveshare's CH422G answers at the relay board's address
+(proven 2026-11-24), so never read the relay board back and trust the result; the driver only writes.
 
 ---
 
@@ -98,24 +88,10 @@ Documented boundaries (`docs/PROJECT_NOTES.md`, section "V1 boundaries", partly 
 
 All pins below were checked against `include/config.h`, `src/display.cpp`, `src/relay.cpp` and `nodes/*/include/config.h` on 2026-11-23.
 
-### Boards and PlatformIO environments
-| Env | Board / platform | Notes |
-|---|---|---|
-| `waveshare-esp32-s3-touch-lcd-43` (root `platformio.ini`) | `esp32-s3-devkitc-1`, `espressif32` (pinned in `platformio.ini`), Arduino | 16 MB flash, `qio_opi` PSRAM, native USB CDC console |
-| `heltec-v4-sensor` (`nodes/heltec-sensor`) | `esp32-s3-devkitc-1`, Arduino | `dio` flash, 16 MB, lib `bogde/HX711 @ ^0.7.5` (resolved 0.7.5) |
-| `heltec-v4-beacon` (`nodes/heltec-radio`) | `esp32-s3-devkitc-1`, Arduino | `dio` flash, 16 MB, no libs |
-| `heltec-sensor-test` (`nodes/heltec-sensor-test`) | `esp32-s3-devkitc-1`, Arduino | Serial-only bench test, sends nothing. NTC pin hard-coded to 4. |
-| `xiao-esp32-c3` (`archive/xiao-sensor`) | `seeed_xiao_esp32c3`, Arduino | RETIRED. `upload_flags = --no-stub`. Does not fill the pressure fields. |
-
-Root env build flags (exact): `-std=gnu++17` (with `build_unflags = -std=gnu++11`), `-DARDUINO_USB_MODE=1`, `-DARDUINO_USB_CDC_ON_BOOT=1`, `-DBOARD_HAS_PSRAM`, `-mfix-esp32-psram-cache-issue`, `-DLV_CONF_INCLUDE_SIMPLE`, `-Wl,-u,_printf_float`, `-Iinclude`, `-Icommon`. Other settings: `monitor_speed = 115200`, `monitor_filters = esp32_exception_decoder`, `board_build.arduino.memory_type = qio_opi`, `board_build.flash_size = 16MB`, `board_upload.flash_size = 16MB`.
-
-Node envs use the same `-std`, USB flags, `-Iinclude` and `-I../../common`. The XIAO env adds `-Wl,-u,_printf_float`.
-
+### Platform notes
 Because USB CDC is on at boot, the console is the chip's native USB (GPIO 19/20). The COM port disappears and re-enumerates on every reset, so serial captures must reconnect.
 
 **Partition table (decoded from the built `partitions.bin`; there is no custom CSV in the repo):** nvs 0x9000/0x5000, otadata 0xE000/0x2000, app0 0x10000/0x330000, app1 0x340000/0x330000, spiffs 0x670000/0x180000, coredump 0x7F0000/0x10000. That is an 8 MB layout although 16 MB flash is configured. The app limit is 3,342,336 bytes. The current `firmware.bin` is 1,855,920 bytes; the linker reports 1,855,553 bytes used (55.5%).
-
-**Board identities** (from the session record): Waveshare COM4, MAC `94:a9:90:df:bb:54`. Radio bridge COM6, MAC `10:bd:a3:5a:7c:94`. Sensor node MAC `F8:5B:1B:BF:3F:EC`. COM numbers are Windows assignments and can change.
 
 ### Waveshare ESP32-S3 GPIO map (controller)
 | GPIO | Function | Source |
@@ -197,85 +173,6 @@ The bus clock is set to 100 kHz in `initializeExpanderAndTouchReset()`.
 
 ## 3. Codebase organization and architecture
 
-### Directory tree (tracked and generated, excluding `.git` and `.pio`)
-```
-aerosentry-controller/
-  platformio.ini              Root env: Waveshare controller (the only env in the root project)
-  README.md                   Short hardware summary, build commands, checkpoint list (partly stale)
-  HANDOFF.md                  This file
-  .gitignore                  .pio, .vscode browse db / c_cpp_properties / launch.json / ipch
-  .github/
-    copilot-instructions.md   Rules Copilot applies to every chat and edit
-  .vscode/
-    extensions.json           Recommends platformio.platformio-ide (the only tracked .vscode file)
-  assets/
-    aerosentry-logo.jpg       Source image for the idle/boot logo
-  common/                     Wire formats shared by controller and all nodes (-Icommon)
-    sensor_packet.h           SensorPacket (`AEROSENTRY_PACKET_VERSION`), flags, channel number
-    link_packet.h             LinkCommand / LinkAck / LinkStatus and REMOTE_* codes
-    link_beacon.h             LinkBeacon hear-test packet (magic 0xB4)
-  docs/
-    PROJECT_NOTES.md          Running engineering log, newest sections at the end
-    ERROR_CODES.md            Every stop code
-    BENCH_TEST_CHECKLIST.md   What still has to be proven on the hardware, in order
-  archive/
-    xiao-sensor/              RETIRED XIAO ESP32-C3 node and its known-good binary
-  include/                    Controller headers
-    config.h                  ALL controller pins, I2C addresses, timings, thresholds, UI colors
-    statemachine.h            StateMachine class, enums (SystemMode, Command, StopReason)
-    sensors.h                 SensorReading struct and readiness helpers
-    relay.h                   RelayDriver (XL9535)
-    radio_link.h              Remote command path
-    system_clock.h            RTC and software clock API
-    display.h                 Display and touch hardware API
-    lvgl_v8_port.h            LVGL port API
-    lv_conf.h                 LVGL config (16-bit color, 64 KB heap, millis tick, Montserrat 14/20/28/36)
-    logging.h                 Logger API (stub, SD disabled)
-    logo_img.h                extern for the logo image
-    ui.h                      UI API for all screens
-    README                    PlatformIO boilerplate
-  lib/README, test/README     PlatformIO boilerplate
-  test/host/                  Stubs, fakes and scenarios for tools/host_test.py (host simulation)
-  src/
-    main.cpp                  setup() and loop()
-    statemachine.cpp          All cycle logic, thermal checks, stop messages, status text
-    sensors.cpp               ESP-NOW receive, packet parsing, readiness checks
-    radio_link.cpp            Command queue from the radio bridge, status and ack replies
-    relay.cpp                 XL9535 driver
-    system_clock.cpp          DS3231M read/write, software fallback in NVS (Preferences)
-    display.cpp               CH422G reset, GT911 touch, ESP-IDF RGB panel, flush
-    lvgl_v8_port.cpp          LVGL init, two 800x20 DMA draw buffers, touch input
-    logging.cpp               SD logger stub; keeps the last stop events in RAM for Admin
-    run_state.cpp             Cycle-running flag in NVS and the reset cause, for S18 at boot
-    ui.cpp                    uiBegin, uiLoop, uiHandleStartResult
-    ui_main.cpp               Main screen, purge/dryer/recharge prompts, 10-tap Admin entry
-    ui_dryer_setup.cpp        Manual dryer on/off time
-    ui_auto_cycle.cpp         Auto dryer target RH and auto-recharge checkbox
-    ui_clock.cpp              Clock editor
-    ui_warning.cpp            Warning and choice dialogs, uiWarningActive()
-    ui_logo.cpp               Boot splash and 3-minute idle logo
-    ui_admin.cpp              Diagnostics: sensors, relays, vent pressure, last stops, firmware, loop max
-    ui_relay_test.cpp         Admin > Relay test: pulse any XL9535 pin, read it back; I2C scan; watchdog test
-    logo_img.c                4.7 MB generated image data. Do not hand-edit.
-  nodes/
-    heltec-sensor/            ACTIVE sensor node (env heltec-v4-sensor)
-    heltec-radio/             ACTIVE radio bridge (env heltec-v4-beacon)
-    heltec-sensor-test/       Bench test, serial only
-  tools/
-    capture_serial.py         Timed serial capture that survives native-USB resets (--port, --seconds, --reset)
-    peek_port.py              Read a port without pulsing DTR/RTS
-    reset_and_peek.py         Pulse DTR/RTS then print the boot log
-    watch_pressure.py         Endless log writer without reset (--port, --log), reconnects
-    remote_bridge.py          HTTP server on port 8080 plus USB serial to the radio bridge
-    make_logo.py              Regenerates src/logo_img.c (--input, --output)
-    host_test.py              Builds and runs the host simulation (test/host)
-  web/
-    index.html                Phone control page (uses /api/status and /api/command)
-    history.html              History page mockup (fetches /hangar.csv; the notes say its charts are sample drawings)
-```
-
-Generated and not tracked: `.pio/`, `nodes/*/.pio/`. Serial logs and helper scripts live outside the repo in `%TEMP%` (section 4).
-
 ### Execution model
 - **Single-threaded Arduino loop.** No FreeRTOS tasks, timers or interrupts are created anywhere in `src/`. The only concurrency is the ESP-NOW receive callback, which runs in the Wi-Fi task.
 - `onEspNowReceive()` copies a sensor packet under `portENTER_CRITICAL(&sensorMux)` into `latestPacket` and sets `packetReady`. Link commands are copied under `linkMux` into `pendingCommand`. The main loop consumes both. Nothing else crosses threads.
@@ -322,30 +219,6 @@ Changing a packet struct means reflashing the Waveshare and the sensor node toge
 
 Sensor validity rules (`src/sensors.cpp`): a packet is "fresh" for 15 s (`SENSOR_STALE_MS`). Each humidity or chamber reading must also have arrived within 3 s (`SAMPLE_MAX_AGE_MS`) to count as ready. `chamberRetryPending()` is a 6 s window after the last valid chamber sample.
 
-### Stop reasons and what the user sees
-Every stop has a permanent code (`docs/ERROR_CODES.md`). The full table (cause, what the controller does, what to check) is
-`docs/ERROR_CODES.md`. The screen shows the cause, the reading behind it, what to do, and
-`<mode> ended. Code Sxx`. Serial prints one line per stop, `Stop: S09 VALVE_SUSPECT mode=Recharge | ...`, and
-`Logger::logStop()` receives the same code for the future SD log. Admin shows the last three stops.
-
-Messages stay on screen until OK. `uiShowWarning()` sets `warningActive`, and `uiLogoTick()` will not start the idle logo while it is set. **Never seen working on the display yet.**
-
-### External libraries and dependencies
-| Dependency | Version | Where declared | Used by |
-|---|---|---|---|
-| `lvgl/lvgl` | 8.3.11 (pinned) | root `platformio.ini` `lib_deps` | Controller UI |
-| `bogde/HX711` | `^0.7.5`, resolved 0.7.5 | `nodes/heltec-sensor/platformio.ini` | Pressure module |
-| Platform `espressif32` | pinned in each `platformio.ini` | all envs | Arduino-ESP32 core, ESP-IDF headers (`esp_lcd_panel_rgb.h`, `esp_now.h`, `esp_wifi.h`) |
-| PlatformIO Core | 6.2.0 on this PC | not in repo | Builds |
-| `pyserial` | `requirements.txt` | imported by every `tools/*.py` | Serial tools and bridge |
-| Arduino built-ins | with the core | | `Wire`, `WiFi`, `Preferences` (clock fallback in NVS) |
-
-`.pio/libdeps/waveshare-esp32-s3-touch-lcd-43/ESP32_Display_Panel` exists on disk but is not in `lib_deps` and nothing in `src/` or `include/` references it. It is a leftover. The display is driven directly with ESP-IDF `esp_lcd` calls in `src/display.cpp`.
-
-The platform is pinned in every `platformio.ini`.
-
----
-
 ## 4. Revision tracking, notes and workflow conventions
 
 ### Where things live
@@ -360,37 +233,6 @@ The platform is pinned in every `platformio.ini`.
 | Analysis helper scripts | Also in `%TEMP%`. The session record names `analyze_dropout.py`, `analyze_dropout2.py`, `max_gaps.py`, `autostart_check.py`, `apply_*.py`. I did not re-list them. Treat them as disposable. |
 | Backup of an earlier bad commit | `%TEMP%\aerosentry-garbled-backup`, a directory. **I did not open it**; the notes call it the backup of the garbled 2026-11-20 rewrite (see section 6). |
 
-### Versioning and flags
-- **No firmware version string exists.** The only version-like items are `AEROSENTRY_PACKET_VERSION` (in `common/sensor_packet.h`, must match on every board), the git tag `bench-2026-11-18` (`35cd9ad`), and the build hash recorded by hand in the notes.
-- Identify a flashed image by its SHA-256 and byte count, as the notes do. The image currently in `.pio` is 1,855,920 bytes, SHA-256 `C5A921598D85F755FBF08E8DFFB9D1AC3D7043A0804FC5177BE5D677D9EBAEFD`. It is built, not flashed.
-- Compile-time switches in `include/config.h`:
-
-| Switch | Value | Meaning |
-|---|---|---|
-| `RELAY_DRIVER_ENABLED` | 1 | 0 makes `relay.begin()` return false and all relay writes are skipped |
-| `VENT_PRESSURE_CHECK_ENABLED` | 1 | The divert safety check (fails closed) |
-| `VALVE_CURRENT_CHECK_ENABLED` | 0 | Needs the shunt wired on the sensor node |
-| `LOOP_WATCHDOG_ENABLED` | 1 | Task watchdog on `loop()` (5 s) and the Admin watchdog test |
-| `REMOTE_REQUIRE_BRIDGE_MAC` | 1 | Starts only from `REMOTE_BRIDGE_MAC` |
-| `REMOTE_RECHARGE_ALLOWED` | 0 | Remote Recharge is refused |
-| `DISPLAY_PCLK_HZ` | 14000000 | RGB pixel clock; was 16 MHz (display flashes) |
-
-`FIRMWARE_VERSION` ("1.0.0-beta.1") is printed at boot and shown on Admin.
-
-- Changing a tunable: edit `include/config.h`, rebuild, flash, then add a dated note in `docs/PROJECT_NOTES.md` saying what changed and what was not verified. The previous agent did this every time.
-
-### Conventions found in the code and followed during development
-- **One place for settings.** Pins, addresses, thresholds and timings are `#define`s in `include/config.h` with a unit suffix (`_MS`, `_F`, `_C`, `_MV`). Node pins live in `nodes/*/include/config.h`. Do not hard-code new numbers in `statemachine.cpp`.
-- **Units.** Sensor temperatures in `SensorReading` are Celsius. Every threshold named `*_F` is Fahrenheit. Convert with `celsiusToFahrenheit()`.
-- **Naming.** Classes `PascalCase`, functions and methods `camelCase`, members `_leadingUnderscore`, macros `UPPER_SNAKE`, enum class values `UPPER_SNAKE`, UI functions `ui*`, LVGL callbacks `cb*`, file-local helpers `static`.
-- **File layout.** One UI screen per `ui_*.cpp`, all declared in `include/ui.h`. Logic never touches LVGL; the UI reads `stateMachine` getters.
-- **No blocking in the controller loop** except the 5 ms `delay` and the bounded display wait. Use `millis()` deltas.
-- **Output discipline.** Only `applyOutputs()` and the stop paths touch the relay. Mode code sets intent flags.
-- **Comments explain why and carry a date** where a number came from a bench result (for example "2026-11-23").
-- **Serial log lines are part of the interface.** Analysis scripts search for `Auto phase`, `Recharge phase`, `Vent pressure raw`, `Sensor dropout - holding`, `Sensors back after`, `Stop:`, `Mode ->`, `Pump ON/OFF`. Do not reword them casually.
-- **Line endings are CRLF** in every file I checked (`README.md`, `PROJECT_NOTES.md`, `statemachine.cpp`, `config.h`). `PROJECT_NOTES.md` is UTF-8 with no BOM. Keep both. One damaged character sequence (a mojibake dash) remains in the notes.
-- **Commit style** so far: one short imperative sentence ("Add vent pressure check, two valves, and bench test mode.").
-
 ### Documents and comments that are stale. The code wins.
 | Where | What is wrong |
 |---|---|
@@ -401,26 +243,6 @@ The platform is pinned in every `platformio.ini`.
 
 Fixed on 2026-11-24: the README, the XIAO comments in `sensors.cpp`/`sensors.h`, the 15 s pulse comment, the
 "Chamber retry, 6s max" status text, and the "Result: pending" line.
-
-### Build, flash and capture commands (Windows, PowerShell, from the repo root)
-All three environments and the host simulation were built on 2026-11-24 with no warnings.
-```powershell
-$pio = "$env:USERPROFILE\.platformio\penv\Scripts\pio.exe"
-$py  = "$env:USERPROFILE\.platformio\penv\Scripts\python.exe"
-& $pio run                                                   # build the controller
-& $pio run -d nodes/heltec-sensor                            # build the sensor node (not run in this step)
-& $pio run -d nodes/heltec-radio                             # build the radio bridge (not run in this step)
-& $pio run --target upload --upload-port COM4                # flash the Waveshare (ONLY when the user says so)
-& $py tools/capture_serial.py --port COM4 --seconds 20 --reset
-& $py tools/host_test.py                                     # host simulation, no board needed
-```
-- The host simulation needs PlatformIO's MinGW compiler once: `& $pio pkg install -g --tool "platformio/toolchain-gccmingw32"`. It compiles the real `statemachine.cpp`, `sensors.cpp`, `relay.cpp`, `radio_link.cpp` and `logging.cpp` against `test/host/stubs`, simulates the chamber, sensor node, vent pressure and XL9535 registers, runs the scenarios in `test/host/test_controller.cpp`, and checks at every step: heater only in recharge with a fresh chamber reading; recharge pump only with the valves open and fresh pressure; valves only in recharge; all relays off when idle; K1/K7/K8 never driven. Add a scenario for any logic change.
-- The Waveshare is the board on COM4 (MAC `94:a9:90:df:bb:54`). The radio bridge is COM6. Always pin `--upload-port`. Without it PlatformIO can pick the wrong board.
-- A running `capture_serial.py` holds the port. Stop it before flashing. At 23:08 two such processes (PIDs 9992 and 24636) were still waiting to reconnect to COM4.
-- The previous agent read the image back with `esptool.py verify_flash` after each flash. The exact arguments are not recorded in the repo. The app image sits at 0x10000 per the partition table, and `verify_flash` exists in the installed esptool. I did not run it.
-- `pio pkg list` crashed once with a `UnicodeEncodeError` when its output was piped. `pio run` was unaffected.
-
----
 
 ## 5. Current status: working vs. incomplete
 
@@ -530,18 +352,3 @@ stop message staying until OK; no display flashes in 50 page changes; then tag t
 | `ESP32_Display_Panel` library | Left in `.pio/libdeps` but unused. The display is driven directly with `esp_lcd`. |
 | Charts on `web/history.html` | Sample drawings. No data source exists (`/hangar.csv` is not served). |
 | Flux (schematic tool) | Credits ran out in about two hours with no schematic. The written spec in the notes is the deliverable. Use KiCad or EasyEDA if the carrier board is built. |
-
-### Rules the user stated (keep following them)
-- Capture logs, but do not poll or monitor them.
-- State plainly what is unverified. Do not report a guess as fact.
-- Do not flash, and do not start or stop a test, without being told.
-- Mechanical safety stays in hardware (266 F fuse). Do not move it into firmware.
-- Heater diagnostic pulses stay disabled on the future custom board until a test-energy budget is written down.
-
-### Environment gotchas
-- When editing with shell heredocs, `\\n` can collapse to `\n` before the script sees it. Write edit scripts to a file instead.
-- Windows PowerShell paths. `pio.exe` lives under `%USERPROFILE%\.platformio\penv\Scripts`.
-- `docs/PROJECT_NOTES.md` is about 80 KB. Read it by section (`Select-String -Pattern '^## '`), not whole.
-- `src/logo_img.c` is 4.7 MB of generated data. Do not open it in an editor tool or search it.
-- PowerShell can show UTF-8 text as garbled characters. Check the bytes before concluding a file is corrupt. Only `PROJECT_NOTES.md` has a real damaged sequence left.
-- The real Wi-Fi channel, hangar temperature and wiring are not visible from the repo. Ask the user.
