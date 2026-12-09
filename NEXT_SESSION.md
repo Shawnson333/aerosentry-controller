@@ -17,7 +17,7 @@ end of `docs/PROJECT_NOTES.md`, then the 2026-12-04 sections at the end of `docs
   Flyback diodes across the pump and valve coils (pump switching is the suspect for the pressure spikes).
 - Bring-up firmware for this plan: `bringup/8di8ro` (bf67fd2). Builds; NOT flashed (the board still runs the
   12-03 bring-up). Commands: scan, serials, press [s] (pressure stream ~10/s for the water-column calibration),
-  muxreset, p N, sweep, off, time, settime, banner. Codes B01-B19 (B08, B10 retired with the direct wiring).
+  muxreset, p N, sweep, off, time, settime, banner. Codes B01-B17 (B08 retired; B10 = sensor bus did not start).
   Unverified: SEN0343 protocol (datasheet only, not checked against DFRobot's library; ESP32 addressing 0x00),
   SHT31 path, header pins.
 - Next steps with the user: flash the bring-up when told (check the USB serial number first), scan, read every sensor,

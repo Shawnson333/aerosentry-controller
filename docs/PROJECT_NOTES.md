@@ -970,3 +970,15 @@ in 2 min and 104 F in 5 min; 175 F start rose 43 F in 2 min; 222 F start rose 17
   21,000-28,000 (2026-12-03 runs about 53,000), and the purge's running check uses the same 20,000 for a whole 5 min
   segment. On the old hardware, check one recharge's pulse and purge steps before trusting this build.
 - The controller on COM4 still runs the 24 h TEST build from before this change.
+
+## 2026-12-09: bring-up SHT reads can no longer fire the SHT40 heater (nothing flashed)
+
+- Bug (audit): `readHumidity()` in `bringup/8di8ro` sent the SHT3x measurement 0x24 0x00 after any failed SHT4x read.
+  On an SHT4x 0x24 is the 110 mW heater command, so one CRC error heated the probe and spoiled the next reading.
+- Fix: the probe code moved to `common/sht_probe.h`, shared with the host simulation. The chip kind is found once with
+  heater-free commands (SHT4x 0x89 / 0xFD, SHT3x serial 0x37 0x80); 0x24 0x00 goes only to a chip that answered as
+  an SHT3x; a failed read never changes the kind; a probe that stops answering is forgotten and found again.
+- Host simulation: 5 new SHT scenarios (CRC, short read, NACK, swap); with the old fallback put back they fail
+  (heater fired 20 times). Bring-up uses `dewPointC(tempC, rh)` from `common/probe_heat.h` (its own copy had the
+  arguments reversed). Header comment fixed: codes B01-B17, B10 = sensor bus did not start.
+- **Unverified on hardware:** that a real SHT31 answers 0x37 0x80 and that an SHT40 ignores it (datasheets only).

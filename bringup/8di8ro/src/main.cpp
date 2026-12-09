@@ -11,8 +11,8 @@
    point), chamber NTC through the ADS1115, vent pressure in Pa, RTC, relays.
    "press" streams the pressure at about 10 readings a second for calibration.
 
-   Codes B01-B19 are bring-up only (the controller's codes are S01-S22).
-   B08 (HX711) and B10 (probe re-pin) are retired with the direct-wired sensors. */
+   Codes B01-B17 are bring-up only (the controller's stop codes are in docs/ERROR_CODES.md).
+   B08 (HX711) is retired. B10 is the sensor bus not starting (one bus now, two before). */
 
 #include <Arduino.h>
 #include <Wire.h>
@@ -20,6 +20,8 @@
 #include <esp_flash.h>
 #include <math.h>
 #include "config.h"
+#include "probe_heat.h"  // dewPointC
+#include "sht_probe.h"
 
 static TwoWire &onboard = Wire;     // controller 0: TCA9554 + PCF85063
 static TwoWire &sensorBus = Wire1;  // controller 1: TCA9548A and the sensors behind it
@@ -222,68 +224,44 @@ static void scanSensorBus() {
     muxSelect(0xFF);
 }
 
-/* ---------------- SHT40 / SHT31 ---------------- */
+/* ---------------- SHT40 / SHT31 (common/sht_probe.h) ---------------- */
 
-static uint8_t crc8(const uint8_t *data, int length) {
-    uint8_t crc = 0xFF;
-    for (int i = 0; i < length; ++i) {
-        crc ^= data[i];
-        for (int bit = 0; bit < 8; ++bit) crc = (crc & 0x80) ? (uint8_t)((crc << 1) ^ 0x31) : (crc << 1);
+/* The probe code is shared with the host simulation. It never sends the SHT3x
+   measurement (0x24 0x00, an SHT4x heater command) to a chip that has not
+   answered as an SHT3x, and a failed read never changes the chip kind. */
+class SensorBusSht : public ShtBus {
+public:
+    bool write(uint8_t address, const uint8_t *data, uint8_t length) override {
+        sensorBus.beginTransmission(address);
+        if (length > 0) sensorBus.write(data, length);
+        return sensorBus.endTransmission() == 0;
     }
-    return crc;
-}
+    bool read(uint8_t address, uint8_t *data, uint8_t length) override {
+        if (sensorBus.requestFrom(address, length) != length) return false;
+        for (uint8_t i = 0; i < length; ++i) data[i] = (uint8_t)sensorBus.read();
+        return true;
+    }
+    void waitMs(uint32_t ms) override { delay(ms); }
+};
 
-/* Send a command (1 or 2 bytes), wait, read two CRC-checked words. */
-static bool shtWords(uint8_t address, const uint8_t *cmd, uint8_t cmdLen, uint32_t waitMs,
-                     uint16_t &w0, uint16_t &w1) {
-    sensorBus.beginTransmission(address);
-    sensorBus.write(cmd, cmdLen);
-    if (sensorBus.endTransmission() != 0) return false;
-    delay(waitMs);
-    if (sensorBus.requestFrom(address, (uint8_t)6) != 6) return false;
-    uint8_t d[6];
-    for (int i = 0; i < 6; ++i) d[i] = sensorBus.read();
-    if (crc8(d, 2) != d[2] || crc8(d + 3, 2) != d[5]) return false;
-    w0 = ((uint16_t)d[0] << 8) | d[1];
-    w1 = ((uint16_t)d[3] << 8) | d[4];
-    return true;
-}
+static SensorBusSht shtBus;
+static ShtProbe probes[8];  // one per mux channel; each finds its chip kind once
 
 struct HumidityReading {
     bool ok;
-    const char *type;  // "SHT4x" or "SHT3x"
+    const char *type;  // "SHT4x", "SHT3x" or "none"
     uint8_t address;
     float rh, tempC;
 };
 
-/* Tries SHT4x (0xFD, high precision, no heater) and then SHT3x (0x2400, high
-   repeatability, no clock stretching) at 0x44 and 0x45. */
 static HumidityReading readHumidity(uint8_t channel) {
     HumidityReading r = {false, "none", 0, 0, 0};
-    if (!muxSelect(channel)) return r;
-    static const uint8_t sht4x[1] = {0xFD};
-    static const uint8_t sht3x[2] = {0x24, 0x00};
-    for (uint8_t address : {(uint8_t)0x44, (uint8_t)0x45}) {
-        uint16_t t = 0, h = 0;
-        if (shtWords(address, sht4x, 1, 10, t, h)) {
-            r = {true, "SHT4x", address, constrain(-6.0f + 125.0f * h / 65535.0f, 0.0f, 100.0f),
-                 -45.0f + 175.0f * t / 65535.0f};
-            return r;
-        }
-        if (shtWords(address, sht3x, 2, 16, t, h)) {
-            r = {true, "SHT3x", address, constrain(100.0f * h / 65535.0f, 0.0f, 100.0f),
-                 -45.0f + 175.0f * t / 65535.0f};
-            return r;
-        }
-    }
+    if (channel >= 8 || !muxSelect(channel)) return r;
+    ShtProbe &probe = probes[channel];
+    r.ok = probe.read(shtBus, r.rh, r.tempC);
+    r.type = probe.kindName();
+    r.address = probe.address();
     return r;
-}
-
-/* Magnus formula: dew point in C from RH and temperature. */
-static float dewPointC(float rh, float tempC) {
-    if (rh <= 0.0f) return NAN;
-    const float g = logf(rh / 100.0f) + 17.625f * tempC / (243.04f + tempC);
-    return 243.04f * g / (17.625f - g);
 }
 
 static void formatHumidity(char *buf, size_t size, const HumidityReading &r, const char *missingCode) {
@@ -292,7 +270,7 @@ static void formatHumidity(char *buf, size_t size, const HumidityReading &r, con
         return;
     }
     const float f = r.tempC * 1.8f + 32.0f;
-    const float dew = dewPointC(r.rh, r.tempC) * 1.8f + 32.0f;
+    const float dew = dewPointC(r.tempC, r.rh) * 1.8f + 32.0f;  // common/probe_heat.h: (tempC, rh)
     snprintf(buf, size, "%.1f%% %.1fF dew %.0fF", r.rh, f, dew);
 }
 
@@ -305,14 +283,10 @@ static void shtSerials() {
             Serial.printf("%s (channel %u): no answer\n", names[i], channels[i]);
             continue;
         }
-        static const uint8_t sht4xSerial[1] = {0x89};
-        static const uint8_t sht3xSerial[2] = {0x37, 0x80};
-        uint16_t hi = 0, lo = 0;
-        const bool is4 = r.type[3] == '4';
-        const bool ok = is4 ? shtWords(r.address, sht4xSerial, 1, 10, hi, lo)
-                            : shtWords(r.address, sht3xSerial, 2, 2, hi, lo);
-        Serial.printf("%s (channel %u): %s at 0x%02X, serial %s%04X%04X\n", names[i], channels[i],
-                      r.type, r.address, ok ? "" : "unread ", hi, lo);
+        uint32_t serial = 0;
+        const bool ok = muxSelect(channels[i]) && probes[channels[i]].readSerial(shtBus, serial);
+        Serial.printf("%s (channel %u): %s at 0x%02X, serial %s%08lX\n", names[i], channels[i], r.type,
+                      r.address, ok ? "" : "unread ", (unsigned long)serial);
     }
 }
 
