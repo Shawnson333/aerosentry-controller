@@ -29,10 +29,13 @@
 #include "sensor_packet.h"
 #include "probe_heat.h"
 #include "probe_care.h"
+#include "logging.h"
+#include "system_clock.h"
 #include "sht_probe.h"
 
 extern std::vector<ProbeHeatRequest> hostHeatRequests;
 extern bool hostBeadsWet;
+extern time_t hostSavedPurge;
 
 static const uint8_t SENSOR_MAC[6] = {0xF8, 0x5B, 0x1B, 0xBF, 0x3F, 0xEC};
 static const uint8_t BRIDGE_MAC[6] = {0x10, 0xBD, 0xA3, 0x5A, 0x7C, 0x94};
@@ -175,7 +178,7 @@ static void step(Plant& p, uint32_t dt) {
     p.fromDieRiseC *= dieDecay;
     if (p.model) p.model(p);
     // Radio.
-    if (p.nodeOn && hostNowMs >= p.nextPacketMs) {
+    if (p.nodeOn && (int32_t)(hostNowMs - p.nextPacketMs) >= 0) {
         sendPacket(p);
         p.nextPacketMs = hostNowMs + p.packetPeriodMs;
     }
@@ -208,13 +211,13 @@ static void step(Plant& p, uint32_t dt) {
 }
 
 static void runFor(Plant& p, uint32_t ms, uint32_t dt = 25) {
-    const uint32_t end = hostNowMs + ms;
-    while (hostNowMs < end) step(p, dt);
+    const uint32_t start = hostNowMs;  // elapsed-time loops survive the millis() wrap
+    while (hostNowMs - start < ms) step(p, dt);
 }
 
 static bool runUntil(Plant& p, const std::function<bool()>& done, uint32_t maxMs, uint32_t dt = 25) {
-    const uint32_t end = hostNowMs + maxMs;
-    while (hostNowMs < end) {
+    const uint32_t start = hostNowMs;
+    while (hostNowMs - start < maxMs) {
         step(p, dt);
         if (done()) return true;
     }
@@ -253,15 +256,16 @@ static std::string takeMessage() {
     return m ? std::string(m) : std::string();
 }
 
-static void reset(const char* name) {
+static void reset(const char* name, uint32_t startMs = 1000) {
     currentTest = name;
     skipping = onlyFilter != nullptr && strstr(name, onlyFilter) == nullptr;
     invariantReported = false;
-    hostNowMs = 1000;
+    hostNowMs = startMs;
     Serial.log.clear();
     stateMachine = StateMachine();
     hostHeatRequests.clear();
     hostBeadsWet = false;
+    hostSavedPurge = 0;
     probeCareBegin();
     relay.begin();
     sensorsBegin();
@@ -979,6 +983,136 @@ static void testIdleDriftDoesNotFakeFailure() {
     EXPECT(logHas("Vent reference"), "no reference was logged");
 }
 
+/* ---------- audit fixes 2026-12-09 ---------- */
+
+static bool ventUnsteady = false;
+
+static void testVentWaitRestartsAfterDropout() {
+    reset("S21: a vent wait cut by a sensor dropout starts over, and a wait that never steadies still ends S21");
+    ventUnsteady = false;
+    Plant p; p.model = [](Plant& q) {
+        dryingModel(q);
+        q.ambientRaw = 4700000 + ((ventUnsteady && (q.seq & 1)) ? 30000 : 0);
+    };
+    EXPECT(startRecharge(p), "recharge start refused");
+    EXPECT(runUntil(p, [] { return logHas("Recharge phase 2"); }, 3600000UL), "never reached PULSE_WAIT");
+    ventUnsteady = true;
+    EXPECT(runUntil(p, [] { return logHas("pulse waits"); }, 120000UL), "the pulse never waited for a reference");
+    runFor(p, 90000);  // 90 s of the 120 s wait
+    EXPECT(!logHas("VENT_UNSTABLE"), "S21 before the wait ran out");
+    const size_t cut = logMark();
+    p.toValid = false;
+    runFor(p, 5000);
+    p.toValid = true;
+    EXPECT(logHasAfter(cut, "Recharge pulse cut short"), "the dropout did not cut the waiting pulse");
+    EXPECT(runUntil(p, [cut] { return logHasAfter(cut, "Recharge phase 1"); }, 120000UL), "the pulse never restarted");
+    const size_t restart = logMark();
+    runFor(p, VENT_REF_WAIT_MAX_MS - 20000UL);
+    EXPECT(!logHasAfter(restart, "VENT_UNSTABLE"), "S21 fired from the old wait start, without a fresh wait");
+    EXPECT(logHasAfter(restart, "pulse waits"), "the restarted pulse did not start a new wait");
+    EXPECT(!pumpRelay(), "pump on with no steady reference");
+    EXPECT(runUntil(p, idle, 4UL * 3600000UL), "never stopped");
+    EXPECT(logHas("Stop: S21 VENT_UNSTABLE"), "a reference that never steadies did not end in S21");
+}
+
+static void startSaturatedDryer(Plant& p, Command start) {
+    stateMachine.config.allowAutoRecharge = true;
+    runFor(p, 40000);
+    EXPECT(stateMachine.command(start), "dryer start refused");
+    runFor(p, 5000);
+    p.toRH = 55.0f;
+    EXPECT(runUntil(p, [] { return stateMachine.mode() == SystemMode::RECHARGE; }, 20UL * 60000UL),
+           "saturation did not start a recharge");
+    p.model = dryingModel;
+}
+
+static void testResumeLogsS16() {
+    reset("S16 that resumes the dryer: one Stop: line and a log entry, no screen message, dryer runs");
+    Plant p;
+    startSaturatedDryer(p, Command::START_DRYER_MANUAL);
+    EXPECT(runUntil(p, [] { return stateMachine.mode() == SystemMode::DRYER_MANUAL; }, 8UL * 3600000UL),
+           "the dryer did not resume");
+    EXPECT(logCount("Stop: S16 RECHARGE_COMPLETE mode=Recharge") == 1, "%u S16 Stop: lines",
+           (unsigned)logCount("Stop: S16 RECHARGE_COMPLETE mode=Recharge"));
+    EXPECT(logHas("Resuming the Dryer Manual cycle"), "the Stop: line does not say the dryer resumed");
+    StopEvent last[1];
+    EXPECT(logger.recentStops(last, 1) == 1 && last[0].code == (uint8_t)StopReason::RECHARGE_COMPLETE,
+           "the stop log does not have S16 as the newest entry");
+    EXPECT(takeMessage().empty(), "a stop message popped up while the dryer resumed");
+    runFor(p, 60000);
+    EXPECT(stateMachine.mode() == SystemMode::DRYER_MANUAL, "the resumed dryer stopped");
+}
+
+static void testResumeNeedsItsSensors() {
+    reset("Auto Recharge done with From-Engine missing: Auto dryer not resumed, S16 says why (no S06)");
+    Plant p;
+    startSaturatedDryer(p, Command::START_DRYER_AUTO);
+    EXPECT(runUntil(p, [] { return logHas("Recharge phase 7"); }, 8UL * 3600000UL), "never reached the vent purge");
+    p.fromValid = false;
+    EXPECT(runUntil(p, idle, 3600000UL), "did not stop");
+    EXPECT(logHas("Stop: S16 RECHARGE_COMPLETE"), "no S16");
+    EXPECT(!logHas("Stop: S06"), "the Auto dryer resumed without From-Engine and stopped S06");
+    std::string m = takeMessage();
+    EXPECT(m.find("could not resume") != std::string::npos && m.find("Code S16") != std::string::npos,
+           "message: %s", m.c_str());
+}
+
+static void testRechargeAcrossMillisRollover() {
+    // millis() wraps 30 min after the start: in the pulses, with timers and vent waits running.
+    reset("millis() rolls over mid-recharge: timers, the vent check and the cool down carry on, ends S16",
+          0xFFFFFFFFUL - 30UL * 60000UL);
+    Plant p; p.model = dryingModel; p.nextPacketMs = hostNowMs;
+    const uint32_t startMs = hostNowMs;
+    EXPECT(startRecharge(p), "recharge start refused");
+    EXPECT(runUntil(p, idle, 8UL * 3600000UL), "recharge did not finish");
+    EXPECT(hostNowMs < startMs, "the clock never wrapped");
+    EXPECT(logHas("Stop: S16 RECHARGE_COMPLETE"), "no S16 after the wrap");
+    EXPECT(!logHas("VENT_UNSTABLE") && !logHas("HEATUP_TIMEOUT") && !logHas("NO FLOW") && !logHas("HEATER_NO_RISE"),
+           "the wrap caused a fault");
+}
+
+static void testDryerAcrossMillisRollover() {
+    reset("millis() rolls over in a manual dryer: on and rest phases keep their times", 0xFFFFFFFFUL - 60000UL);
+    Plant p; p.nextPacketMs = hostNowMs;
+    runFor(p, 5000);
+    EXPECT(stateMachine.command(Command::START_DRYER_MANUAL), "manual start refused");
+    const uint32_t startMs = hostNowMs;
+    EXPECT(runUntil(p, [] { return logHas("Manual: resting"); }, 10UL * 60000UL), "the pump phase never ended");
+    const uint32_t onMs = hostNowMs - startMs;
+    const uint32_t wantMs = (uint32_t)stateMachine.config.dryerOnMinutes * 60000UL;
+    EXPECT(onMs + 1000UL >= wantMs && onMs <= wantMs + 1000UL, "pump phase %lu ms, want %lu",
+           (unsigned long)onMs, (unsigned long)wantMs);
+    EXPECT(hostNowMs < startMs, "the clock never wrapped");
+    runFor(p, 100);  // the pump follows the phase on the next pass
+    EXPECT(!pumpRelay(), "pump on while resting");
+    EXPECT(stateMachine.mode() == SystemMode::DRYER_MANUAL, "the dryer stopped at the wrap");
+}
+
+static void testOldPurgeNotRecent() {
+    reset("A purge 49.7 days old is not recent (32-bit milliseconds wrapped there)");
+    hostSavedPurge = systemClockEpoch() - (time_t)4294968 - 600;  // wraps to about 10 min in 32-bit ms
+    stateMachine.begin();
+    EXPECT(stateMachine.hasPurgeRecord(), "saved purge not loaded");
+    EXPECT(!stateMachine.purgeRecent(), "a 49.7-day-old purge counts as recent");
+    EXPECT(stateMachine.purgeAgeMs() == UINT32_MAX, "purge age %lu ms", (unsigned long)stateMachine.purgeAgeMs());
+    hostSavedPurge = systemClockEpoch() - 600;
+    stateMachine.begin();
+    EXPECT(stateMachine.purgeRecent(), "a 10 min old purge is not recent");
+}
+
+static void testRechargeEntryWritesNoRelayDirectly() {
+    reset("Recharge start: valves open through applyOutputs, heater only from regulateHeater");
+    Plant p;
+    EXPECT(startRecharge(p), "recharge start refused");
+    const size_t mark = logMark();
+    step(p, 25);  // the pass that takes the command
+    EXPECT(valvesRelay(), "valves not open after the start pass");
+    EXPECT(logHasAfter(mark, "Valves OPEN loop"), "the valves were not opened by applyOutputs");
+    EXPECT(!heaterRelay(), "heater switched on in the start pass, before regulateHeater ran");
+    runFor(p, 2000);
+    EXPECT(heaterRelay(), "the heat-up ramp did not start");
+}
+
 /* ---------- SHT probe access (common/sht_probe.h, 8DI-8RO) ---------- */
 
 /* One fake probe on a mux channel. Worst case for the heater: an SHT4x acts
@@ -1152,6 +1286,13 @@ int main(int argc, char** argv) {
     testVentBlockedStopsS20();
     testVentUnsteadyFailsClosed();
     testIdleDriftDoesNotFakeFailure();
+    testVentWaitRestartsAfterDropout();
+    testResumeLogsS16();
+    testResumeNeedsItsSensors();
+    testRechargeAcrossMillisRollover();
+    testDryerAcrossMillisRollover();
+    testOldPurgeNotRecent();
+    testRechargeEntryWritesNoRelayDirectly();
     testShtCrcMatchesSensirion();
     testSht40BadFirstReadNoHeater();
     testSht40FailedReadsKeepKind();

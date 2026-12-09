@@ -2,7 +2,7 @@
    MODE STATE MACHINE
    Purge / manual: To-Engine 40% hard-stop only.
    Auto: both sensors. Recharge: chamber, To-Engine and vent pressure, 40% ignored.
-   Every stop has a code (S01-S18); see docs/ERROR_CODES.md.
+   Every stop has its own code; the list is docs/ERROR_CODES.md.
    ======================================================================== */
 
 #include "statemachine.h"
@@ -443,7 +443,12 @@ const char* StateMachine::startBlockReason(Command cmd, CommandSource source) co
         return "Invalid start.";
     }
     if (_mode != SystemMode::IDLE) return "A cycle is already running.";
-    if (relay.testActive()) return "A relay test pulse is running.\nWait two seconds and try again.";
+    if (relay.testActive()) {
+        static char text[80];
+        snprintf(text, sizeof(text), "A relay test pulse is running.\nWait %lu seconds and try again.",
+                 (unsigned long)(RELAY_TEST_PULSE_MS / 1000UL));
+        return text;
+    }
     float fahrenheit = NAN;
     if (thermalFault(fahrenheit) != StopReason::NONE) {
         return "Temperature is above the safety limit.\nLet the system cool and try again.";
@@ -570,9 +575,11 @@ void StateMachine::enterMode(SystemMode newMode) {
             break;
         case SystemMode::RECHARGE:
             _rechargePhase = RechargePhase::HEATING;
-            _heaterOn = true;
+            // Intent only (2026-12-09): applyOutputs() opens the valves in this same
+            // update() pass, and regulateHeater() starts the heat-up ramp on the next
+            // pass from a fresh chamber reading. The heater is never switched on here.
+            _heaterOn = false;
             _valveEnergized = true;
-            setValve(true);
             _rechargeStartEpoch = systemClockEpoch();
             _rechargeFailure = false;
             _rechargeFailureReason = StopReason::NONE;
@@ -671,7 +678,7 @@ void StateMachine::updatePurge() {
         _purgeSeen = true;
         _purgeEpoch = systemClockEpoch();
         systemClockSavePurge();
-        Serial.println(F("Purge qualified after 60 seconds"));
+        Serial.printf("Purge qualified after %lu seconds\n", (unsigned long)(PURGE_QUALIFY_MS / 1000UL));
     }
 }
 
@@ -899,9 +906,12 @@ void StateMachine::updateRecharge(bool sensorsOk) {
             if (coolReached || cooldownMs >= RECHARGE_COOLDOWN_MS) {
                 _pumpOn = false;
                 resetVentPulse();
-                Serial.printf("Cool down done after %lu min: %s\n",
-                              (unsigned long)(cooldownMs / 60000UL),
-                              coolReached ? "chamber at or below 120 F" : "time limit");
+                if (coolReached) {
+                    Serial.printf("Cool down done after %lu min: chamber at or below %.0f F\n",
+                                  (unsigned long)(cooldownMs / 60000UL), RECHARGE_FAILED_FAN_TEMP_F);
+                } else {
+                    Serial.printf("Cool down done after %lu min: time limit\n", (unsigned long)(cooldownMs / 60000UL));
+                }
                 if (_rechargeFailure) {
                     StopReason reason = _rechargeFailureReason;
                     _valveEnergized = false;
@@ -971,7 +981,7 @@ void StateMachine::updateRecharge(bool sensorsOk) {
                         return;
                     }
                 } else {
-                    Serial.printf("Safety sample above 15%% - fail safe to idle (%s)\n",
+                    Serial.printf("Safety sample above %.0f%% - fail safe to idle (%s)\n", RECHARGE_TARGET_RH,
                                   probeDriedWithin(Probe::TO_ENGINE, SAFETY_PREP_DRIED_MS + SAFETY_SAMPLE_INTERVAL_MS)
                                       ? "dried probe" : "probe not dried");
                     _valveEnergized = false;
@@ -1043,18 +1053,42 @@ void StateMachine::finishRecharge() {
     _valveEnergized = false;
     _rechargeEndEpoch = systemClockEpoch();
     runStateSetBeadsWet(false);
-    if (_rechargeTriggeredByCycle &&
-        (_rechargeResumeMode == SystemMode::DRYER_MANUAL ||
-         _rechargeResumeMode == SystemMode::DRYER_AUTO)) {
+    const bool resumeWanted = _rechargeTriggeredByCycle &&
+                              (_rechargeResumeMode == SystemMode::DRYER_MANUAL ||
+                               _rechargeResumeMode == SystemMode::DRYER_AUTO);
+    // The dryer resumes only with the sensors its start would need (2026-12-09). Before,
+    // an Auto dryer resumed with From-Engine missing and stopped S06 30 s later.
+    const bool resumeReady = _rechargeResumeMode == SystemMode::DRYER_AUTO
+                                 ? toEngineReady() && fromEngineReady()
+                                 : toEngineReady();
+    if (resumeWanted && resumeReady) {
         SystemMode resumeMode = _rechargeResumeMode;
         _rechargeTriggeredByCycle = false;
         _rechargeResumeMode = SystemMode::IDLE;
         Serial.println(F("Recharge complete - resuming previous cycle"));
         probeCareRechargeEnded();
+        // The recharge ended with S16 like any other stop: one "Stop:" line and one log entry
+        // (2026-12-09: this path logged S16 without the serial line). No screen message,
+        // because the dryer carries on.
+        char detail[64];
+        snprintf(detail, sizeof(detail), "Resuming the %s cycle.", systemModeName(resumeMode));
+        char text[sizeof(_stopText)];
+        formatStopMessage(text, sizeof(text), StopReason::RECHARGE_COMPLETE, SystemMode::RECHARGE, detail, false);
+        printStopLine(StopReason::RECHARGE_COMPLETE, SystemMode::RECHARGE, text);
         logger.logStop((uint8_t)StopReason::RECHARGE_COMPLETE,
                        stopReasonName(StopReason::RECHARGE_COMPLETE),
-                       SystemMode::RECHARGE, nullptr);
+                       SystemMode::RECHARGE, text);
         enterMode(resumeMode);
+        return;
+    }
+    if (resumeWanted) {
+        char detail[112];
+        snprintf(detail, sizeof(detail), "The %s cycle could not resume: %s.",
+                 systemModeName(_rechargeResumeMode),
+                 _rechargeResumeMode == SystemMode::DRYER_AUTO ? "it needs To-Engine and From-Engine"
+                                                               : "To-Engine is missing");
+        Serial.println(F("Recharge complete - dryer cycle not resumed, sensors missing"));
+        stopWith(StopReason::RECHARGE_COMPLETE, detail);
         return;
     }
     if (_rechargeTimedOut) {
@@ -1160,18 +1194,21 @@ void StateMachine::runCooldownPulse(uint32_t cooldownMs) {
     judgeVentPulse("cool down");  // a fault stops the cycle
 }
 
+/* Purge age in 64-bit milliseconds: seconds * 1000 in 32 bits wrapped after about
+   49.7 days and could make a very old purge look recent (fixed 2026-12-09). */
 bool StateMachine::purgeRecent() const {
     if (!_purgeSeen || _purgeEpoch == 0) return false;
     const time_t now = systemClockEpoch();
     if (now < _purgeEpoch) return false;
-    return (uint32_t)(now - _purgeEpoch) * 1000UL <= PURGE_RECENT_MS;
+    return (uint64_t)(now - _purgeEpoch) * 1000ULL <= PURGE_RECENT_MS;
 }
 
 uint32_t StateMachine::purgeAgeMs() const {
     if (!_purgeSeen || _purgeEpoch == 0) return 0;
     const time_t now = systemClockEpoch();
     if (now < _purgeEpoch) return 0;
-    return (uint32_t)(now - _purgeEpoch) * 1000UL;
+    const uint64_t ms = (uint64_t)(now - _purgeEpoch) * 1000ULL;
+    return ms > UINT32_MAX ? UINT32_MAX : (uint32_t)ms;
 }
 
 /* Which software thermal limit is exceeded, if any. fahrenheit returns the
@@ -1294,7 +1331,8 @@ void StateMachine::stopRecharge(StopReason reason) {
         Serial.println(F("Stop during the recharge cool down - it ends by itself at 120 F"));
         snprintf(_stopText, sizeof(_stopText),
                  "The Recharge is already cooling down,\nwith the valves venting outside.\n"
-                 "It stops by itself at 120 F.\nIn an emergency, unplug the unit.");
+                 "It stops by itself at %.0f F.\nIn an emergency, unplug the unit.",
+                 RECHARGE_FAILED_FAN_TEMP_F);
         _stopMessage = _stopText;
         return;
     }
@@ -1435,9 +1473,12 @@ bool StateMachine::ventCheckReady() const {
 #endif
 }
 
-/* Start a new pulse window: forget the peak and the sample count. */
+/* Start a new pulse window: forget the peak and the sample count, and restart
+   the wait for a steady reference (2026-12-09: an old wait start, left over from
+   before a sensor dropout or a skipped window, stopped the next pulse with S21 at once). */
 void StateMachine::resetVentPulse() {
     _ventRefFrozen = false;
+    _ventRefWaitStartMs = 0;
     _ventPulsePeak = 0;
     _ventPulseSamples = 0;
     _ventPulseLastStamp = 0;
@@ -1550,7 +1591,7 @@ void StateMachine::checkValveCurrent() {
 void StateMachine::updateFan() {
     static uint32_t lastRead = 0;
     const uint32_t now = millis();
-    if (now - lastRead >= 2000UL) {
+    if (now - lastRead >= CHIP_TEMP_READ_MS) {
         lastRead = now;
         const float chipC = temperatureRead();
         if (chipC == chipC) {
@@ -1582,7 +1623,8 @@ void StateMachine::checkSaturation() {
     if (!_saturationTiming) {
         _saturationTiming = true;
         _saturationMark = now;
-        Serial.println(F("To-Engine above 40% - 30s timer started"));
+        Serial.printf("To-Engine above %.0f%% - %lus timer started\n", SAT_LIMIT_RH,
+                      (unsigned long)(SAT_HOLD_MS / 1000UL));
         return;
     }
     if (now - _saturationMark >= SAT_HOLD_MS) {
@@ -1591,7 +1633,8 @@ void StateMachine::checkSaturation() {
             if (!_saturationConfirming) {
                 _saturationConfirming = true;
                 _saturationConfirmMs = now;
-                Serial.println(F("To-Engine above 40% for 30 s - drying the probe to confirm"));
+                Serial.printf("To-Engine above %.0f%% for %lu s - drying the probe to confirm\n", SAT_LIMIT_RH,
+                              (unsigned long)(SAT_HOLD_MS / 1000UL));
                 probeDry(Probe::TO_ENGINE, PROBE_DRY_PULSES, "confirm saturation");
                 return;
             }
@@ -1751,7 +1794,8 @@ const char* StateMachine::statusText() const {
 
     switch (_mode) {
         case SystemMode::PURGE:
-            return "Watching To-Engine, 40% limit";
+            snprintf(buf, sizeof(buf), "Watching To-Engine, %.0f%% limit", SAT_LIMIT_RH);
+            return buf;
         case SystemMode::DRYER_MANUAL:
             if (_manualPhase == ManualPhase::ON) {
                 formatDuration(remain, sizeof(remain),

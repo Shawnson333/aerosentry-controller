@@ -982,3 +982,22 @@ in 2 min and 104 F in 5 min; 175 F start rose 43 F in 2 min; 222 F start rose 17
   (heater fired 20 times). Bring-up uses `dewPointC(tempC, rh)` from `common/probe_heat.h` (its own copy had the
   arguments reversed). Header comment fixed: codes B01-B17, B10 = sensor bus did not start.
 - **Unverified on hardware:** that a real SHT31 answers 0x37 0x80 and that an SHT40 ignores it (datasheets only).
+- User decision (later 2026-12-09): **every humidity sensor is an SHT40**, ambient included. The SHT31 path in
+  `common/sht_probe.h` is no longer needed; remove it in the dead-code cleanup, keeping the heater guard tests.
+
+## 2026-12-09: state machine audit fixes (nothing flashed)
+
+- S21: the 2 min wait for a steady vent reference kept its old start time through a sensor dropout, so the next
+  pulse could stop S21 at once. `resetVentPulse()` now restarts the wait; a reference that never steadies still
+  ends S21.
+- S16 that resumes a dryer (Auto Recharge) now prints its `Stop: S16 ... | Resuming the <mode> cycle.` line and logs
+  the same text; still no screen message. A dryer resumes only with the sensors its start needs; otherwise the
+  recharge ends S16 with "could not resume" (before: an Auto dryer resumed without From-Engine and stopped S06).
+- Recharge start no longer switches the heater on or writes the valves itself: `applyOutputs()` opens the valves in
+  the same pass and the heat-up ramp starts from `regulateHeater()` one pass later.
+- Purge age uses 64-bit milliseconds (32-bit wrapped at 49.7 days and could show a very old purge as recent).
+- Message and log numbers now come from config.h (`SAT_LIMIT_RH`, `SAT_HOLD_MS`, `PURGE_QUALIFY_MS`,
+  `RECHARGE_FAILED_FAN_TEMP_F`, `RECHARGE_TARGET_RH`, `RELAY_TEST_PULSE_MS`, new `CHIP_TEMP_READ_MS`); same text today.
+- Host simulation: 7 new scenarios (S21 restart, S16 Stop: line, resume gate, recharge and dryer across the millis()
+  wrap, old purge, recharge entry). Each fails with its fix reverted. The harness loops and the fake RTC are now
+  wrap-safe. **Not verified on hardware.**

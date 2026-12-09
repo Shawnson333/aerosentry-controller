@@ -123,9 +123,18 @@ esp_err_t esp_now_send(const uint8_t *mac, const uint8_t *data, size_t len) {
 static const time_t HOST_EPOCH_START = 1795000000;
 void systemClockBegin() {}
 void systemClockSave() {}
-time_t systemClockEpoch() { return HOST_EPOCH_START + (time_t)(hostNowMs / 1000UL); }
+/* The RTC keeps counting when millis() wraps: count the wraps so the epoch
+   never jumps back (a scenario may start just before the wrap). */
+time_t systemClockEpoch() {
+    static uint32_t last = 0;
+    static uint64_t wraps = 0;
+    if (hostNowMs < last && last - hostNowMs > 0x80000000UL) wraps++;
+    last = hostNowMs;
+    return HOST_EPOCH_START + (time_t)(((wraps << 32) + hostNowMs) / 1000ULL);
+}
+time_t hostSavedPurge = 0;  // the purge time saved in NVS, read by StateMachine::begin()
 void systemClockSavePurge() {}
-time_t systemClockSavedPurge() { return 0; }
+time_t systemClockSavedPurge() { return hostSavedPurge; }
 void systemClockCommit() {}
 void systemClockAdjust(ClockField, int) {}
 int systemClockGet(ClockField) { return 0; }

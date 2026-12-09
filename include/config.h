@@ -221,6 +221,7 @@
    controller can run the case fan even when the pump is off. */
 #define CASE_FAN_CHIP_ON_C      65.0f
 #define CASE_FAN_CHIP_OFF_C     55.0f
+#define CHIP_TEMP_READ_MS       2000UL  // How often the chip temperature is read for the case fan
 
 /* --- SHT40 probe heater policy (2026-11-24, see include/probe_care.h) ---
    The node's hard limits (under 60 C probe, 10% duty, 10 s between pulses)
