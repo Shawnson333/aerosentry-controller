@@ -26,7 +26,7 @@ code wins, and the stale document is listed in section 4.
 ## 1. Product goals and system overview
 
 ### What it is
-A hangar-based controller that keeps an aircraft engine dry. A pump circulates air through a desiccant chamber (about 4 lb of beads, user figure). The **From-Engine** line brings engine air into the chamber and the **To-Engine** line returns dried air. When the beads are saturated, a **recharge** heats the chamber to 245 F and pumps the released moisture out through a dump valve to atmosphere. Regeneration steam must never be pumped into the engine. That is the central safety goal. (The line roles are inferred from the UI prompts and the code; the plumbing itself is not documented in one place.)
+A hangar-based controller that keeps an aircraft engine dry. A pump circulates air through a desiccant chamber (about 4 lb of beads, user figure). The **From-Engine** line brings engine air into the chamber and the **To-Engine** line returns dried air. When the beads are saturated, a **recharge** heats the chamber to the recharge target (`RECHARGE_TARGET_TEMP_F`) and pumps the released moisture out through a dump valve to atmosphere. Regeneration steam must never be pumped into the engine. That is the central safety goal. (The line roles are inferred from the UI prompts and the code; the plumbing itself is not documented in one place.)
 
 ### System parts
 | Part | Role |
@@ -49,7 +49,7 @@ A hangar-based controller that keeps an aircraft engine dry. A pump circulates a
 Every mode also ends on a thermal trip (S11-S13) and, after the 30 s grace, a sensor-loss code (S04-S08). Saturation stop applies to Purge, Manual and Auto only. If "Allow Auto Recharge" is on AND the dryer was started at the screen (after the unattended-recharge warning), saturation starts a recharge (only if its sensors, including vent pressure, are present) and resumes that dryer cycle after the safety check passes. A remote dryer start never arms it. **That auto-recharge path has not been exercised on hardware** (simulated only).
 
 **Auto dryer phases** (the `AutoPhase` enum value in brackets is what the serial log prints as `Auto phase N`):
-- `SAMPLE_RUN` [4]: pump 10 s (`AUTO_SAMPLE_RUN_MS`); `Auto phase 4` is printed at cycle start since 2026-11-24. Then `SAMPLE_SETTLE` [5]: pump off 10 s in source (`AUTO_SAMPLE_SETTLE_MS`; 30 s in the flashed build). Then read From-Engine. At or below target (default 20%, range 15-30) go to `WAITING`; above target go to `DRYING`.
+- `SAMPLE_RUN` [4]: pump `AUTO_SAMPLE_RUN_MS`; `Auto phase 4` is printed at cycle start since 2026-11-24. Then `SAMPLE_SETTLE` [5]: pump off `AUTO_SAMPLE_SETTLE_MS`. Then read From-Engine. At or below target (default 20%, range 15-30) go to `WAITING`; above target go to `DRYING`.
 - `DRYING` [0]: pump on until From-Engine is at or below target (readings ignored for the first 10 s) or 10 min (`AUTO_MAX_RUN_MS`), then `COOLDOWN` [1] for 10 min, then `QUICK_SAMPLE` [2] (pump 10 s, settle, read). Up to 3 quick cycles (`AUTO_MAX_QUICK_CYCLES`), then `WAITING`.
 - `WAITING` [3]: pump off 1 h (`AUTO_SAMPLE_INTERVAL_MS`), then `SAMPLE_RUN`.
 - **Source vs board:** in the source tree the cycle STARTS in `SAMPLE_RUN`. The flashed build starts in `DRYING` and reads From-Engine within about 1 s of pump start. That read was old chamber air (13-15.7%), which is the bug the sample fix addresses.
@@ -70,7 +70,7 @@ Every mode also ends on a thermal trip (S11-S13) and, after the 30 s grace, a se
 | Software thermal trip, chamber | `THERMAL_CHAMBER_F` = `RECHARGE_SOFT_OVERTEMP_F` in `include/config.h` | 255 F, stops everything, latched until it falls, blocks new starts |
 | Software thermal trip, humidity probes | `THERMAL_SENSOR_F` | 250 F on either SHT40 |
 | Mechanical thermal fuse | Hardware only. Nothing in firmware reads it. `RECHARGE_HARD_OVERTEMP_F` is documentation. | 266 F |
-| Vent pressure check | `judgeVentPulse()`, `ventSensorOk()` | Every pump pulse (recharge, cool down, safety) must reach the pump-off reference taken just before it + 10,000 counts, or stop with `VALVE_SUSPECT` (S09) at once; a rise of 500,000 or more stops with `VENT_BLOCKED` (S20); no steady reference for 2 min fails closed with `VENT_UNSTABLE` (S21). **Fails closed** (2026-11-24): no recharge start and no pump pulse without a fresh pressure reading; missing for 30 s in a recharge goes to the failure cool down with the pump off (S08). |
+| Vent pressure check | `judgeVentPulse()`, `ventSensorOk()` | Every pump pulse (recharge, cool down, safety) must reach the pump-off reference taken just before it + `VENT_PRESSURE_MIN_STEP` counts, or stop with `VALVE_SUSPECT` (S09) at once; a rise of 500,000 or more stops with `VENT_BLOCKED` (S20); no steady reference for 2 min fails closed with `VENT_UNSTABLE` (S21). **Fails closed** (2026-11-24): no recharge start and no pump pulse without a fresh pressure reading; missing for 30 s in a recharge goes to the failure cool down with the pump off (S08). |
 | Sensor loss | `update()`, `updateRecharge()` | 30 s grace (`SENSOR_LOSS_GRACE_MS`). Dryers and purge hold, then stop. Recharge: pump off at once, then the failure cool down, entered once, advancing on time even with no sensors. |
 | Heater without a fresh chamber reading | `updateRecharge()` and `regulateHeater()` | Never newly enabled without a fresh (3 s) chamber sample. `regulateHeater()` may hold the PREVIOUS command for up to 6 s (`CHAMBER_RETRY_MS`) after the last valid sample. Off in every cool down and safety phase. |
 | Heat-up backstop | `RECHARGE_HEATUP_MAX_MS` | 1 h (previous agent's pick, not the user's). Now cools down before stopping (S14). |
@@ -101,11 +101,11 @@ All pins below were checked against `include/config.h`, `src/display.cpp`, `src/
 ### Boards and PlatformIO environments
 | Env | Board / platform | Notes |
 |---|---|---|
-| `waveshare-esp32-s3-touch-lcd-43` (root `platformio.ini`) | `esp32-s3-devkitc-1`, `espressif32` (unpinned; resolved 6.11.0), Arduino | 16 MB flash, `qio_opi` PSRAM, native USB CDC console |
+| `waveshare-esp32-s3-touch-lcd-43` (root `platformio.ini`) | `esp32-s3-devkitc-1`, `espressif32` (pinned in `platformio.ini`), Arduino | 16 MB flash, `qio_opi` PSRAM, native USB CDC console |
 | `heltec-v4-sensor` (`nodes/heltec-sensor`) | `esp32-s3-devkitc-1`, Arduino | `dio` flash, 16 MB, lib `bogde/HX711 @ ^0.7.5` (resolved 0.7.5) |
 | `heltec-v4-beacon` (`nodes/heltec-radio`) | `esp32-s3-devkitc-1`, Arduino | `dio` flash, 16 MB, no libs |
 | `heltec-sensor-test` (`nodes/heltec-sensor-test`) | `esp32-s3-devkitc-1`, Arduino | Serial-only bench test, sends nothing. NTC pin hard-coded to 4. |
-| `xiao-esp32-c3` (`nodes/xiao-sensor`) | `seeed_xiao_esp32c3`, Arduino | RETIRED. `upload_flags = --no-stub`. Does not fill the pressure fields. |
+| `xiao-esp32-c3` (`archive/xiao-sensor`) | `seeed_xiao_esp32c3`, Arduino | RETIRED. `upload_flags = --no-stub`. Does not fill the pressure fields. |
 
 Root env build flags (exact): `-std=gnu++17` (with `build_unflags = -std=gnu++11`), `-DARDUINO_USB_MODE=1`, `-DARDUINO_USB_CDC_ON_BOOT=1`, `-DBOARD_HAS_PSRAM`, `-mfix-esp32-psram-cache-issue`, `-DLV_CONF_INCLUDE_SIMPLE`, `-Wl,-u,_printf_float`, `-Iinclude`, `-Icommon`. Other settings: `monitor_speed = 115200`, `monitor_filters = esp32_exception_decoder`, `board_build.arduino.memory_type = qio_opi`, `board_build.flash_size = 16MB`, `board_upload.flash_size = 16MB`.
 
@@ -211,12 +211,12 @@ aerosentry-controller/
   assets/
     aerosentry-logo.jpg       Source image for the idle/boot logo
   common/                     Wire formats shared by controller and all nodes (-Icommon)
-    sensor_packet.h           SensorPacket v3, flags, channel number
+    sensor_packet.h           SensorPacket (`AEROSENTRY_PACKET_VERSION`), flags, channel number
     link_packet.h             LinkCommand / LinkAck / LinkStatus and REMOTE_* codes
     link_beacon.h             LinkBeacon hear-test packet (magic 0xB4)
   docs/
     PROJECT_NOTES.md          Running engineering log, newest sections at the end
-    ERROR_CODES.md            Stop codes S01-S18
+    ERROR_CODES.md            Every stop code
     BENCH_TEST_CHECKLIST.md   What still has to be proven on the hardware, in order
   archive/
     xiao-sensor/              RETIRED XIAO ESP32-C3 node and its known-good binary
@@ -238,7 +238,7 @@ aerosentry-controller/
   test/host/                  Stubs, fakes and scenarios for tools/host_test.py (host simulation)
   src/
     main.cpp                  setup() and loop()
-    statemachine.cpp          About 1,240 lines. All cycle logic, thermal checks, stop messages, status text
+    statemachine.cpp          All cycle logic, thermal checks, stop messages, status text
     sensors.cpp               ESP-NOW receive, packet parsing, readiness checks
     radio_link.cpp            Command queue from the radio bridge, status and ack replies
     relay.cpp                 XL9535 driver
@@ -315,7 +315,7 @@ PC browser --HTTP 8080--> remote_bridge.py --USB serial--> radio bridge --ESP-NO
 Packet routing in `onEspNowReceive()`:
 - Length equals `sizeof(LinkBeacon)` (8 bytes) with magic 0xB4: a beacon. It is printed and never used for state.
 - Length at least 2 with first byte 0xA7: a link command, passed to `radioLinkAccept()`.
-- Length equals `sizeof(SensorPacket)` (22 bytes, computed from the struct) with version 3: a sensor packet.
+- Length equals `sizeof(SensorPacket)` (computed from the struct) with `AEROSENTRY_PACKET_VERSION`: a sensor packet.
 - Anything else is dropped.
 
 Changing a packet struct means reflashing the Waveshare and the sensor node together.
@@ -323,7 +323,7 @@ Changing a packet struct means reflashing the Waveshare and the sensor node toge
 Sensor validity rules (`src/sensors.cpp`): a packet is "fresh" for 15 s (`SENSOR_STALE_MS`). Each humidity or chamber reading must also have arrived within 3 s (`SAMPLE_MAX_AGE_MS`) to count as ready. `chamberRetryPending()` is a 6 s window after the last valid chamber sample.
 
 ### Stop reasons and what the user sees
-Every stop has a permanent code S01-S18. The full table (cause, what the controller does, what to check) is
+Every stop has a permanent code (`docs/ERROR_CODES.md`). The full table (cause, what the controller does, what to check) is
 `docs/ERROR_CODES.md`. The screen shows the cause, the reading behind it, what to do, and
 `<mode> ended. Code Sxx`. Serial prints one line per stop, `Stop: S09 VALVE_SUSPECT mode=Recharge | ...`, and
 `Logger::logStop()` receives the same code for the future SD log. Admin shows the last three stops.
@@ -335,14 +335,14 @@ Messages stay on screen until OK. `uiShowWarning()` sets `warningActive`, and `u
 |---|---|---|---|
 | `lvgl/lvgl` | 8.3.11 (pinned) | root `platformio.ini` `lib_deps` | Controller UI |
 | `bogde/HX711` | `^0.7.5`, resolved 0.7.5 | `nodes/heltec-sensor/platformio.ini` | Pressure module |
-| Platform `espressif32` | unpinned, resolved 6.11.0 | all envs | Arduino-ESP32 core, ESP-IDF headers (`esp_lcd_panel_rgb.h`, `esp_now.h`, `esp_wifi.h`) |
+| Platform `espressif32` | pinned in each `platformio.ini` | all envs | Arduino-ESP32 core, ESP-IDF headers (`esp_lcd_panel_rgb.h`, `esp_now.h`, `esp_wifi.h`) |
 | PlatformIO Core | 6.2.0 on this PC | not in repo | Builds |
-| `pyserial` | not pinned, no requirements file | imported by every `tools/*.py` | Serial tools and bridge |
+| `pyserial` | `requirements.txt` | imported by every `tools/*.py` | Serial tools and bridge |
 | Arduino built-ins | with the core | | `Wire`, `WiFi`, `Preferences` (clock fallback in NVS) |
 
 `.pio/libdeps/waveshare-esp32-s3-touch-lcd-43/ESP32_Display_Panel` exists on disk but is not in `lib_deps` and nothing in `src/` or `include/` references it. It is a leftover. The display is driven directly with ESP-IDF `esp_lcd` calls in `src/display.cpp`.
 
-The platform is unpinned, so a fresh machine may resolve a different `espressif32` and break the build. Pinning it is on the roadmap.
+The platform is pinned in every `platformio.ini`.
 
 ---
 
@@ -361,7 +361,7 @@ The platform is unpinned, so a fresh machine may resolve a different `espressif3
 | Backup of an earlier bad commit | `%TEMP%\aerosentry-garbled-backup`, a directory. **I did not open it**; the notes call it the backup of the garbled 2026-11-20 rewrite (see section 6). |
 
 ### Versioning and flags
-- **No firmware version string exists.** The only version-like items are `AEROSENTRY_PACKET_VERSION` = 3 (in `common/sensor_packet.h`, must match on both ends), the git tag `bench-2026-11-18` (`35cd9ad`), and the build hash recorded by hand in the notes.
+- **No firmware version string exists.** The only version-like items are `AEROSENTRY_PACKET_VERSION` (in `common/sensor_packet.h`, must match on every board), the git tag `bench-2026-11-18` (`35cd9ad`), and the build hash recorded by hand in the notes.
 - Identify a flashed image by its SHA-256 and byte count, as the notes do. The image currently in `.pio` is 1,855,920 bytes, SHA-256 `C5A921598D85F755FBF08E8DFFB9D1AC3D7043A0804FC5177BE5D677D9EBAEFD`. It is built, not flashed.
 - Compile-time switches in `include/config.h`:
 
@@ -414,7 +414,7 @@ $py  = "$env:USERPROFILE\.platformio\penv\Scripts\python.exe"
 & $py tools/capture_serial.py --port COM4 --seconds 20 --reset
 & $py tools/host_test.py                                     # host simulation, no board needed
 ```
-- The host simulation needs PlatformIO's MinGW compiler once: `& $pio pkg install -g --tool "platformio/toolchain-gccmingw32"`. It compiles the real `statemachine.cpp`, `sensors.cpp`, `relay.cpp`, `radio_link.cpp` and `logging.cpp` against `test/host/stubs`, simulates the chamber, sensor node, vent pressure and XL9535 registers, runs 27 scenarios, and checks at every step: heater only in recharge with a fresh chamber reading; recharge pump only with the valves open and fresh pressure; valves only in recharge; all relays off when idle; K1/K7/K8 never driven. Add a scenario for any logic change.
+- The host simulation needs PlatformIO's MinGW compiler once: `& $pio pkg install -g --tool "platformio/toolchain-gccmingw32"`. It compiles the real `statemachine.cpp`, `sensors.cpp`, `relay.cpp`, `radio_link.cpp` and `logging.cpp` against `test/host/stubs`, simulates the chamber, sensor node, vent pressure and XL9535 registers, runs the scenarios in `test/host/test_controller.cpp`, and checks at every step: heater only in recharge with a fresh chamber reading; recharge pump only with the valves open and fresh pressure; valves only in recharge; all relays off when idle; K1/K7/K8 never driven. Add a scenario for any logic change.
 - The Waveshare is the board on COM4 (MAC `94:a9:90:df:bb:54`). The radio bridge is COM6. Always pin `--upload-port`. Without it PlatformIO can pick the wrong board.
 - A running `capture_serial.py` holds the port. Stop it before flashing. At 23:08 two such processes (PIDs 9992 and 24636) were still waiting to reconnect to COM4.
 - The previous agent read the image back with `esptool.py verify_flash` after each flash. The exact arguments are not recorded in the repo. The app image sits at 0x10000 per the partition table, and `verify_flash` exists in the installed esptool. I did not run it.
@@ -438,7 +438,7 @@ $py  = "$env:USERPROFILE\.platformio\penv\Scripts\python.exe"
 
 ### 5.2 Built 2026-11-24, not yet on hardware (branch `v1-beta`)
 All of this is in `docs/BENCH_TEST_CHECKLIST.md`, with pass criteria. Summary:
-- Stop codes S01-S18 with cause, reading, action and code; one serial line per stop; Admin shows the last 3.
+- Stop codes (`docs/ERROR_CODES.md`) with cause, reading, action and code; one serial line per stop; Admin shows the last 3.
 - Loop watchdog, relays off first in `setup()`, S18 at boot after a mid-cycle restart or any watchdog / crash /
   brownout reset; Admin > Relay test > Watchdog test.
 - Recharge: vent check fails closed (S08, S09); cool down and safety pulses judged; sensor loss stops the pump at
@@ -509,7 +509,7 @@ stop message staying until OK; no display flashes in 50 page changes; then tag t
 - **Every pump pulse in a recharge needs a fresh vent reading** and is judged; a pulse with no pressure sample is not judged and does not count (`judgeVentPulse()`).
 - **Do not use a per-sensor 3 s freshness test as a stop condition.** That did exactly that in dryer mode on 2026-11-20 and stopped cycles whenever two radio frames in a row were lost (a 3.17 s gap). The 30 s grace replaced it. Do not bring back `SENSOR_LOST_HOLDOUT`, `HOLDOUT_RETRY_MS` or `chamberHoldoutPending()`. The old grace also had a hold condition that never ended.
 - **A fresh chamber reading is required to turn the heater on.** Keep that rule. The only exception is the existing hold of the previous command for up to 6 s (`CHAMBER_RETRY_MS`). The thermal check cannot run on a stale reading.
-- **Auto dryer sampling.** Reading From-Engine right after the pump starts returns old chamber air (13-15.7%). Waiting 30 s with the pump off lets engine air mix with dry chamber air and reads falsely low. The chosen pattern is 10 s pump, 10 s settle, read. The SHT40 is rated accurate at about 6 s.
+- **Auto dryer sampling.** Reading From-Engine right after the pump starts returns old chamber air (13-15.7%). Waiting 30 s with the pump off lets engine air mix with dry chamber air and reads falsely low. The chosen pattern is pump (`AUTO_SAMPLE_RUN_MS`), settle (`AUTO_SAMPLE_SETTLE_MS`), read. The SHT40 is rated accurate at about 6 s.
 - **Long pump pulses cool the beads.** 30 s and 15 s pulses dropped To-Engine exit air from about 150 F to about 130 F. `RECHARGE_LONG_PULSE_ON_MS` is 10 s for now. Raising it was tried and rejected for now.
 - **Stay on ESP-NOW channel 1 and do not add Wi-Fi station or AP joins** to the controller or either Heltec without a plan. ESP-NOW and Wi-Fi share one radio, and the channel must match the access point. The notes say not to join the Heltec to Wi-Fi for now.
 - **Do not flash the stock MeshCore ESP-NOW bridge** onto the radio board. The notes record that decision.
@@ -523,9 +523,9 @@ stop message staying until OK; no display flashes in 50 page changes; then tag t
 | Humidity-trend valve check (From-Engine climbing) | Unreliable in humid air and with a humid engine. Replaced by the vent pressure check. Code kept, compiled out. |
 | Single coil-current check | Built, disabled. The shunt is not wired. The `valveMv` reading sat near 250-280 mV with relays off. Ignore it until the shunt exists. |
 | 30 s then 15 s long recharge pulses | Cooled the beads (see above). Back to 10 s. |
-| A single "lowest" vent baseline | Replaced by the running average of pump-off samples. |
+| A single "lowest" vent baseline | Replaced by the median of the pump-off readings before each pulse (`freezeVentReference()`, 2026-11-25). |
 | A "garbled" rewrite on 2026-11-20 | A commit mixed contradictory notes and logic (valves both open and closed in cool down, no early exit). It was reverted to the bench-validated state and a backup kept in `%TEMP%\aerosentry-garbled-backup` (per the notes; contents not inspected). Re-check any claim from that period against the code. |
-| Recharge at 240 F, 3 h and 4 h limits | Superseded: 245 F target, 6 h counted from first reaching target. A 3 h run still at 100% humidity hard-stopped with no cool down. |
+| Recharge at 240 F, 3 h and 4 h limits | Superseded: the `RECHARGE_TARGET_TEMP_F` target (user, 2026-12-09: 240 F) and `RECHARGE_MAX_MS` counted from first reaching it. A 3 h run still at 100% humidity hard-stopped with no cool down. |
 | XIAO ESP32-C3 sensor node | Retired for the Heltec V4.3. |
 | `ESP32_Display_Panel` library | Left in `.pio/libdeps` but unused. The display is driven directly with `esp_lcd`. |
 | Charts on `web/history.html` | Sample drawings. No data source exists (`/hangar.csv` is not served). |

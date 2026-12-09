@@ -1,15 +1,8 @@
 /* ========================================================================
    RELAY DRIVER — XL9535 8-channel I2C GPIO expander
 
-   Port 0, active-high:
-     bit 0 / K1 = AUX, switched 12 V output
-     bit 1 / K2 = Pump
-     bit 2 / K3 = Heater mat
-     bit 3 / K4 = Case fan
-     bit 4 / K5 = To-Engine valve
-     bit 5 / K6 = From-Engine valve
-     bit 6 / K7 = AUX, 120 V AC
-     bit 7 / K8 = AUX, 120 V AC
+   Port 0, active-high. What each bit (K1-K8) drives is described once, at the RELAY_BIT_* defines in
+   include/config.h.
    All eight bits are allowed by RELAY_ALLOWED_MASK. The aux channels are
    not driven by any cycle. The register sequence matches the reference
    driver github.com/mcauser/micropython-xl9535-kxv5-relay.

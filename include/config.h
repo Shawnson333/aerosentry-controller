@@ -140,7 +140,7 @@
    within HEATER_RESPONSE_MS of heater-ON time, or the recharge stops with
    S19 through the failure cool down. Bench heat-ups rose 53 F in the first
    2 minutes from cold (82 F start) and 17 F in 2 minutes from 222 F; in the
-   hold the heater takes 240 F back to 245 F in about a minute. So a working
+   hold the heater takes the chamber back up across the RECHARGE_TEMP_HYSTERESIS_F band in about a minute. So a working
    heater never comes near this, and a dead one is caught in minutes in any
    phase, not after the 1 h backstop (heat-up) or the 6 h limit (hold). */
 #define HEATER_RESPONSE_MS      240000UL   // 4 min of heater-on time

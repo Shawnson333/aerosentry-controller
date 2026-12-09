@@ -4,7 +4,7 @@ Hangar-based aircraft-engine dehumidifier controller. Firmware version `1.0.0-be
 `include/config.h`).
 
 Start here: `HANDOFF.md` (full context), `docs/BENCH_TEST_CHECKLIST.md` (what still has to be proven on the
-hardware), `docs/ERROR_CODES.md` (stop codes S01-S18), `docs/PROJECT_NOTES.md` (dated engineering log).
+hardware), `docs/ERROR_CODES.md` (every stop code), `docs/PROJECT_NOTES.md` (dated engineering log).
 
 ## Hardware
 
@@ -14,7 +14,7 @@ hardware), `docs/ERROR_CODES.md` (stop codes S01-S18), `docs/PROJECT_NOTES.md` (
   CH422G 0x24/0x38. Boot prints every address that answers.
 - **Sensor node:** no-display Heltec WiFi LoRa 32 V4.3 (`nodes/heltec-sensor`). To-Engine SHT40 on 17/18,
   From-Engine SHT40 on 15/16, chamber 100K NTC on 4, valve shunt on 3, HX711 vent pressure DOUT 48 / SCK 47
-  (3.3 V only). Sends packet version 3 on ESP-NOW channel 1 about once a second, each packet twice.
+  (3.3 V only). Sends the packet in `common/sensor_packet.h` on ESP-NOW channel 1 about once a second, each packet twice.
 - **Radio bridge:** a second Heltec V4.3 (`nodes/heltec-radio`) on USB to the PC running
   `tools/remote_bridge.py`.
 - **Relays (XL9535 port 0, active-high):** K2 pump, K3 heater mat (120 V AC), K4 case fan, K5 To-Engine valve
@@ -25,25 +25,26 @@ hardware), `docs/ERROR_CODES.md` (stop codes S01-S18), `docs/PROJECT_NOTES.md` (
 ## Cycles
 
 - **Purge / Manual dryer:** pump, To-Engine 40% saturation stop.
-- **Auto dryer:** samples (10 s pump, 10 s settle, read From-Engine), dries to the target RH, samples hourly.
+- **Auto dryer:** samples (pump `AUTO_SAMPLE_RUN_MS`, settle `AUTO_SAMPLE_SETTLE_MS`, read From-Engine), dries to the target RH, samples hourly.
   With Auto Recharge on (set at the screen, with a warning) a saturated dryer runs a recharge by itself and
   then resumes.
-- **Recharge:** both valves vent outside; heater ramps to 240 F and holds 235-240 F; 10 s pump pulses every
-  minute, each confirmed by the vent pressure step; three To-Engine samples at or below 15% end it; 6 h limit
-  from first reaching 240 F; then cool down (fan, valves open, confirmed pulses) to 120 F or 2 h, and two safety
-  samples at or below 15%. The two safety samples are the real pass: if they pass, the recharge is complete even
-  when the 6 h limit ended the hot phase. Then a 15 min vent purge (valves open, pump in three 5 min segments of steady
+- **Recharge:** both valves vent outside; heater ramps to `RECHARGE_TARGET_TEMP_F` and holds it (`RECHARGE_TEMP_HYSTERESIS_F` band); pump pulses
+  (`RECHARGE_PULSE_ON_MS` every `RECHARGE_PULSE_WAIT_MS`), each confirmed by the vent pressure step; `RECHARGE_GOOD_CYCLES`
+  To-Engine samples at or below `RECHARGE_TARGET_RH` end it; `RECHARGE_MAX_MS` limit from first reaching the target; then
+  cool down (fan, valves open, confirmed pulses) to `RECHARGE_FAILED_FAN_TEMP_F` or `RECHARGE_COOLDOWN_MS`, and
+  `SAFETY_SAMPLE_COUNT` safety samples at or below `RECHARGE_TARGET_RH`. The two safety samples are the real pass: if they pass, the recharge is complete even
+  when the 6 h limit ended the hot phase. Then a vent purge (`RECHARGE_PURGE_MS`: valves open, pump in `RECHARGE_PURGE_SEGMENT_MS` segments of steady
   air, vent pressure watched the whole time) clears the line, the system seals, and a dryer cycle that asked for the recharge resumes.
 
 ## Safety summary
 
-- Software thermal trip: chamber 255 F, humidity probes 250 F. Starts are refused above them.
+- Software thermal trip: chamber `THERMAL_CHAMBER_F`, humidity probes `THERMAL_SENSOR_F`. Starts are refused above them.
 - Heater is never newly enabled without a fresh chamber reading.
 - SHT40 probe heaters (burn-off of condensation) are requested by the controller and limited on the sensor node:
   probe under 60 C, 10% duty, 10 s between pulses. Decisions use a freshly dried probe; see `include/probe_care.h`.
 - Vent pressure check **fails closed**: no recharge and no pump pulse without a fresh pressure reading; one
-  pulse without the 10,000-count step stops the cycle (S09).
-- Sensor loss: 30 s grace, then stop (dryers) or a failure cool down that advances on time (recharge).
+  pulse without the `VENT_PRESSURE_MIN_STEP` rise stops the cycle (S09).
+- Sensor loss: `SENSOR_LOSS_GRACE_MS` grace, then stop (dryers) or a failure cool down that advances on time (recharge).
 - Loop watchdog (5 s). Every relay is turned off first thing at boot, and a restart mid-cycle is reported (S18).
 - Remote: Recharge cannot be started remotely, remote dryer starts never arm Auto Recharge, starts are accepted
   only from the bridge MAC, Stop is accepted from anyone.

@@ -1,7 +1,6 @@
 # Bench test checklist (v1.0.0-beta.1)
 
-Everything below is built and passes the host simulation (`python tools/host_test.py`, 43 scenarios,
-201 checks). Flashed 2026-11-24 (controller and sensor node, both read back and verified); sections 0 and 1
+Everything below is built and passes the host simulation (`python tools/host_test.py`). Flashed 2026-11-24 (controller and sensor node, both read back and verified); sections 0 and 1
 are done, the rest is open. Work top to bottom. Record each result (date,
 pass/fail, log file) in the Result column or in `docs/PROJECT_NOTES.md`.
 
@@ -99,16 +98,16 @@ result is the click and the relay LED.
 | 7.4 | Power off the sensor node during a pulse at temperature | Pump off within about 3 s (`Recharge pulse cut short`), then `Recharge failure SENSOR_NODE_SILENT` **once**, status line "Fault cool down", heater off, valves open, fan on; ends **S04** after 2 h (no chamber reading) | |
 | 7.5 | Power off the sensor node for 10 s during a pulse | `Sensors back after ...`, no failure, the cut pulse is re-run | |
 | 7.6b | Heater response check (S19) | In a normal recharge: no `Heater response fault` line. (Do not test by disabling the heater without a plan; the simulator covers dead-at-start and dies-while-holding.) | |
-| 7.7 | Vent reference lines | Before every pulse a `Vent reference N raw (median of 4, spread ...)` line; the pulse line shows step well above 20,000 | |
+| 7.7 | Vent reference lines | Before every pulse a `Vent reference N raw (median of 4, spread ...)` line; the pulse line shows step well above `VENT_PRESSURE_MIN_STEP` | |
 | 7.8 | Hold a finger over the vent tube during a pulse | `BLOCKED`, immediate **S20** (this is what 2026-11-25 showed, as a huge rise) | |
-| 7.6 | Each recharge pulse, cool down pulse and safety pulse | `Vent pressure raw ... OK ... recharge pulse` / `cool down pulse` / `safety pulse` lines, steps well above 20,000 | |
+| 7.6 | Each recharge pulse, cool down pulse and safety pulse | `Vent pressure raw ... OK ... recharge pulse` / `cool down pulse` / `safety pulse` lines, steps well above `VENT_PRESSURE_MIN_STEP` | |
 
 ## 8. Full runs (v1 exit criteria)
 
 | # | Run | Pass when | Result |
 |---|---|---|---|
 | 8.1 | One complete Recharge, unattended | Ends **S16**. Cool down reaches 120 F (`Cool down done after N min: chamber at or below 120 F`), both safety samples at or below 15%, message stays until OK. This is also the first real run of the 120 F cool down and of judged cool down / safety pulses. | |
-| 8.2 | Auto dryer, 12 h or more | First lines after start: `Auto phase 4`, 10 s pump, `Auto phase 5`, settle, then a decision. No stops. | |
+| 8.2 | Auto dryer, 12 h or more | First lines after start: `Auto phase 4`, pump (`AUTO_SAMPLE_RUN_MS`), `Auto phase 5`, settle, then a decision. No stops. | |
 | 8.3 | Radio loss with double send | Count missing sequence numbers in 8.2's log; compare with 0.4% in the 2026-11-23 log | |
 | 8.4 | Auto Recharge from a saturated dryer | Only once 8.1 passes. Recharge starts by itself, completes, the dryer cycle resumes (`Recharge complete - resuming previous cycle`) | |
 | 8.5 | Vent purge after the safety check | After the second safety sample: `Cool down safety check passed - vent purge before sealing`, then three 5 min segments (one `... purge pulse` line each, short pause between), `Vent purge done`, valves close, S16 or the dryer resumes. Afterwards, in the closed-loop dryer, From-Engine should read close to To-Engine (2026-11-25: it spiked above 30% from condensate in the chamber-to-valve line). | |
@@ -116,13 +115,13 @@ result is the click and the relay LED.
 
 ## 9. Known gaps (not verifiable yet, or need a plan first)
 
-- Thermal trips (255 F chamber, 250 F probes) have never fired on hardware. Tested in the simulator only. A real
+- Thermal trips (`THERMAL_CHAMBER_F` chamber, `THERMAL_SENSOR_F` probes) have never fired on hardware. Tested in the simulator only. A real
   test needs a written plan (for example, a resistor in place of the thermistor) before anyone tries it.
-- Heat-up timeout (1 h, user kept it 2026-11-24) and the heater response check (S19: 10 F within 4 min of
+- Heat-up timeout (`RECHARGE_HEATUP_MAX_MS`, user kept it 2026-11-24) and the heater response check (S19: `HEATER_MIN_RISE_F` within `HEATER_RESPONSE_MS` of
   heater-on time, from bench heat-up curves) are tested in the simulator only.
 - Vent check (2026-11-25): each pulse is judged against the median of the pump-off readings from the 6 s before it
   (no running average). Bench 2026-11-25 showed real rises of only 21,000-28,000 counts per pulse, against
-  70,000-130,000 in earlier runs, so flow is weak and the old 20,000 limit had no margin (now 10,000). Cause not found yet
+  70,000-130,000 in earlier runs, so flow is weak and the old limit had no margin. `VENT_PRESSURE_MIN_STEP` is the current gate (history in `docs/PROJECT_NOTES.md`, 2026-12-09). Cause not found yet
   (valves, tubing, pump or pressure tap are the places to look). A single high glitch reading would still pass
   the check (the peak of the pulse is used); not addressed.
 - The XL9535 keeps its outputs through an ESP32 reset (assumed; 4.1 shows how long the relays stay on).
