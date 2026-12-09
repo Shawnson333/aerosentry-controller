@@ -28,7 +28,6 @@ void uiShowChoice(const char* message,
                   lv_event_cb_t onRight, const char* rightText);
 
 void uiShowLogo();
-bool uiLogoVisible();
 void uiLogoTick();
 void uiLogoHide();
 /* True while a warning or fault message is on screen waiting for OK. The idle logo
@@ -40,7 +39,6 @@ void uiUpdateAdmin();
 void uiShowRelayTest();
 bool uiRelayTestVisible();
 void uiUpdateRelayTest();
-void uiSetDiagnosticsVisible(bool visible);
 bool uiDiagnosticsVisible();
 
 /* Return to the Main screen. */

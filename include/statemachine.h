@@ -62,7 +62,6 @@ enum class StopReason : uint8_t {
     SAFETY_FAILED      = 15,
     RECHARGE_COMPLETE  = 16,
     RECHARGE_MAX_TIME  = 17,  // No longer produced (2026-11-25: a passed safety check after the 6 h limit is S16); code kept, never reuse
-    //
     CONTROLLER_RESTART = 18,  // Power loss during a cycle, or any watchdog / crash / brownout (shown at boot)
     HEATER_NO_RISE     = 19,  // Heater on for HEATER_RESPONSE_MS without the chamber rising
     VENT_BLOCKED       = 20,  // Pump pulse raised the vent pressure far too much: line blocked or valve closed
@@ -119,7 +118,6 @@ public:
     bool heaterOn() const { return _heaterOn; }
     bool fanOn() const { return _fanOn; }
     bool valveOpen() const { return _valveEnergized; }
-    bool autoRechargeAllowed() const { return config.allowAutoRecharge; }
     /* True when the running dryer cycle may start a recharge on saturation:
        Auto Recharge was on AND the cycle was started at the screen. */
     bool autoRechargeArmed() const { return _autoRechargeArmed; }
@@ -151,7 +149,6 @@ private:
     Command _pendingCmd;
     CommandSource _pendingSource;
     bool _autoRechargeArmed;        // This dryer cycle may start a recharge (local start + setting on)
-    StopReason _stopReason;
     const char* _stopMessage;       // Points at _stopText while a message waits for the UI
     char _stopText[360];
     ManualPhase _manualPhase;
@@ -212,8 +209,6 @@ private:
     uint32_t _valveCheckMs;         // Last coil-current check
     uint8_t _autoQuickCycles;       // Count of 10-min quick cycles attempted
     uint8_t _safetyCheckCount;      // Safety check pulses completed (0, 1, 2)
-    uint32_t _rechargeStartEpoch;   // Epoch when recharge started, for logging
-    uint32_t _rechargeEndEpoch;     // Epoch when recharge ended, for logging
     bool _purgeSeen;
     bool _purgeQualified;
     bool _thermalLatched;

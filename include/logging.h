@@ -44,9 +44,6 @@ public:
     /* Copy up to max recent stop events, newest first. Returns the count. */
     uint8_t recentStops(StopEvent* out, uint8_t max) const;
 
-    /* Is the logger ready? */
-    bool ready() const { return _ready; }
-
 private:
     static const uint8_t RECENT_STOPS = 6;
     bool _ready;

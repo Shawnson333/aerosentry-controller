@@ -79,13 +79,6 @@ void RelayDriver::valveToOff()  { setChannel(RELAY_BIT_VALVE_TO, false); }
 void RelayDriver::valveFromOn() { setChannel(RELAY_BIT_VALVE_FROM, true); }
 void RelayDriver::valveFromOff(){ setChannel(RELAY_BIT_VALVE_FROM, false); }
 
-void RelayDriver::aux12vOn()  { setChannel(RELAY_BIT_AUX_12V, true); }
-void RelayDriver::aux12vOff() { setChannel(RELAY_BIT_AUX_12V, false); }
-void RelayDriver::auxAc1On()  { setChannel(RELAY_BIT_AUX_AC1, true); }
-void RelayDriver::auxAc1Off() { setChannel(RELAY_BIT_AUX_AC1, false); }
-void RelayDriver::auxAc2On()  { setChannel(RELAY_BIT_AUX_AC2, true); }
-void RelayDriver::auxAc2Off() { setChannel(RELAY_BIT_AUX_AC2, false); }
-
 void RelayDriver::allOff() {
     if (!_initialized) return;
     _testActive = false;
@@ -102,7 +95,7 @@ bool RelayDriver::testPulseStart(uint8_t port, uint8_t bit, uint32_t ms) {
     _testPort0 = port == 0 ? mask : 0x00;
     _testPort1 = port == 1 ? mask : 0x00;
     Serial.printf("Relay test: P%u.%u high for %lu ms\n", port, bit, (unsigned long)ms);
-    writePair(0x02, port == 0 ? mask : 0x00, port == 1 ? mask : 0x00);
+    writePairChecked(0x02, port == 0 ? mask : 0x00, port == 1 ? mask : 0x00);
     return true;
 }
 
@@ -190,13 +183,9 @@ bool RelayDriver::writePairChecked(uint8_t reg, uint8_t port0, uint8_t port1) {
     return result == 0;
 }
 
-void RelayDriver::writePair(uint8_t reg, uint8_t port0, uint8_t port1) {
-    writePairChecked(reg, port0, port1);
-}
-
 void RelayDriver::applyState() {
     _state &= RELAY_ALLOWED_MASK;
-    writePair(0x02, _state, 0x00);
+    writePairChecked(0x02, _state, 0x00);
 }
 
 // Global instance

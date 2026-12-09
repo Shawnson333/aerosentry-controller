@@ -824,7 +824,7 @@ static void testRelayBusOverlap() {
     EXPECT(strstr(report, "wrote A5 5A read 24 58 recovered A5 5A") != nullptr, "report: %s", report);
     EXPECT(hostXl9535[4] == 0x00 && hostXl9535[5] == 0x00, "polarity not restored");
     // The driver never reads back, so K1 and the bits the CH422G clears stay as commanded.
-    relay.aux12vOn();
+    relay.setChannel(RELAY_BIT_AUX_12V, true);
     relay.fanOn();
     relay.pumpOn();
     EXPECT(hostXl9535[2] == ((1 << RELAY_BIT_AUX_12V) | (1 << RELAY_BIT_FAN) | (1 << RELAY_BIT_PUMP)),
@@ -1161,45 +1161,36 @@ static void testHeatRequestSkipsStaleAck() {
            (unsigned long)p.toPulses);
 }
 
-/* ---------- SHT probe access (common/sht_probe.h, 8DI-8RO) ---------- */
+/* ---------- SHT40 probe access (common/sht_probe.h, 8DI-8RO) ---------- */
 
-/* One fake probe on a mux channel. Worst case for the heater: an SHT4x acts
-   on the FIRST byte of any write, so a stray 0x24 0x00 fires its heater. */
+/* One fake SHT40 on a mux channel. Worst case for the heater: an SHT4x acts on the FIRST byte of
+   any write, so a stray 0x24 0x00 (the old SHT3x fallback) fires its heater. */
 struct FakeShtBus : public ShtBus {
-    ShtKind chip = ShtKind::SHT4X;
     uint8_t chipAddress = 0x44;
     bool present = true;
-    int corruptReads = 0;  // next N reads come back with a bad CRC
-    int shortReads = 0;    // next N reads return too few bytes
-    int nackCommands = 0;  // next N measurement commands are not acknowledged
-    int heaterFired = 0;   // SHT4x heater commands acted on
-    int sht3xToSht4x = 0;  // SHT3x measurements sent to an SHT4x
-    uint16_t tWord = 26214, hWord = 24116;  // SHT4x: 25.0 C, 40.0% RH
+    int corruptReads = 0;   // next N reads come back with a bad CRC
+    int shortReads = 0;     // next N reads return too few bytes
+    int nackCommands = 0;   // next N measurement commands are not acknowledged
+    int heaterFired = 0;    // SHT4x heater commands acted on
+    int sht3xToSht4x = 0;   // 0x24 0x00 (the SHT3x measurement) sent to the SHT40
+    int commandWrites = 0;  // every write with data (pings do not count)
+    uint16_t tWord = 26214, hWord = 24116;  // 25.0 C, 40.0% RH
     bool pending = false;
     uint16_t out0 = 0, out1 = 0;
 
     bool write(uint8_t address, const uint8_t* data, uint8_t length) override {
         if (!present || address != chipAddress) return false;
         if (length == 0) return true;  // ping
+        commandWrites++;
         pending = false;
         const uint8_t c = data[0];
-        if (chip == ShtKind::SHT4X) {
-            if (c == 0x39 || c == 0x32 || c == 0x2F || c == 0x24 || c == 0x1E || c == 0x15) heaterFired++;
-            if (c == 0x24 && length == 2) sht3xToSht4x++;
-            if (c == 0xFD) {
-                if (nackCommands > 0) { nackCommands--; return false; }
-                pending = true; out0 = tWord; out1 = hWord;
-            } else if (c == 0x89) {
-                pending = true; out0 = 0x1234; out1 = 0x5678;
-            }
-            return true;
-        }
-        if (length != 2) return true;  // SHT3x: 16-bit commands only
-        if (c == 0x24 && data[1] == 0x00) {
+        if (c == 0x39 || c == 0x32 || c == 0x2F || c == 0x24 || c == 0x1E || c == 0x15) heaterFired++;
+        if (c == 0x24 && length == 2) sht3xToSht4x++;
+        if (c == 0xFD) {
             if (nackCommands > 0) { nackCommands--; return false; }
             pending = true; out0 = tWord; out1 = hWord;
-        } else if (c == 0x37 && data[1] == 0x80) {
-            pending = true; out0 = 0x0A0B; out1 = 0x0C0D;
+        } else if (c == 0x89) {
+            pending = true; out0 = 0x1234; out1 = 0x5678;
         }
         return true;
     }
@@ -1224,20 +1215,20 @@ static void testShtCrcMatchesSensirion() {
 static void testSht40BadFirstReadNoHeater() {
     reset("SHT40 with bad reads while it is being identified: no heater command, found on the next try");
     FakeShtBus bus; ShtProbe probe;
-    bus.corruptReads = 2;  // both SHT4x identification answers fail their CRC
+    bus.corruptReads = 2;  // both identification answers fail their CRC
     float rh = 0, t = 0;
     EXPECT(!probe.read(bus, rh, t), "a corrupt read was accepted");
-    EXPECT(probe.kind() == ShtKind::NONE, "kind guessed from a failed read (%s)", probe.kindName());
+    EXPECT(probe.kind() == ShtKind::NONE, "probe guessed from a failed read (%s)", probe.kindName());
     EXPECT(bus.heaterFired == 0, "heater fired %d times", bus.heaterFired);
-    EXPECT(bus.sht3xToSht4x == 0, "SHT3x measurement sent to the SHT40");
+    EXPECT(bus.sht3xToSht4x == 0, "0x24 0x00 sent to the SHT40");
     EXPECT(probe.read(bus, rh, t), "good read after the errors failed");
     EXPECT(probe.kind() == ShtKind::SHT4X, "kind %s", probe.kindName());
     EXPECT(fabsf(rh - 40.0f) < 0.1f && fabsf(t - 25.0f) < 0.1f, "read %.2f%% %.2f C", rh, t);
     EXPECT(bus.heaterFired == 0, "heater fired %d times", bus.heaterFired);
 }
 
-static void testSht40FailedReadsKeepKind() {
-    reset("SHT40 failed reads (CRC, short, NACK): kind kept, never an SHT3x command, never the heater");
+static void testSht40FailedReadsNeverHeat() {
+    reset("SHT40 failed reads (CRC, short, NACK): probe kept, never 0x24 0x00, never the heater");
     FakeShtBus bus; ShtProbe probe;
     float rh = 0, t = 0;
     EXPECT(probe.read(bus, rh, t) && probe.kind() == ShtKind::SHT4X, "SHT40 not found");
@@ -1246,40 +1237,42 @@ static void testSht40FailedReadsKeepKind() {
         else if (i % 3 == 1) bus.shortReads = 1;
         else bus.nackCommands = 1;
         EXPECT(!probe.read(bus, rh, t), "failed read %d was accepted", i);
-        EXPECT(probe.kind() == ShtKind::SHT4X, "kind changed to %s after failed read %d", probe.kindName(), i);
+        EXPECT(probe.kind() == ShtKind::SHT4X, "probe lost after failed read %d (%s)", i, probe.kindName());
     }
     EXPECT(bus.heaterFired == 0, "heater fired %d times", bus.heaterFired);
-    EXPECT(bus.sht3xToSht4x == 0, "SHT3x measurement sent to the SHT40 %d times", bus.sht3xToSht4x);
+    EXPECT(bus.sht3xToSht4x == 0, "0x24 0x00 sent to the SHT40 %d times", bus.sht3xToSht4x);
     EXPECT(probe.read(bus, rh, t), "probe did not recover after the failures");
 }
 
-static void testSht31FoundBySerial() {
-    reset("SHT31 is found by its serial command and measured with 0x2400");
-    FakeShtBus bus; bus.chip = ShtKind::SHT3X; bus.chipAddress = 0x45;
-    bus.tWord = 26214; bus.hWord = 26214;  // SHT3x: 25.0 C, 40.0% RH
-    ShtProbe probe;
-    float rh = 0, t = 0;
-    EXPECT(probe.read(bus, rh, t), "SHT31 read failed");
-    EXPECT(probe.kind() == ShtKind::SHT3X && probe.address() == 0x45, "kind %s at 0x%02X", probe.kindName(),
-           probe.address());
-    EXPECT(fabsf(rh - 40.0f) < 0.1f && fabsf(t - 25.0f) < 0.1f, "read %.2f%% %.2f C", rh, t);
-    bus.corruptReads = 1;
-    EXPECT(!probe.read(bus, rh, t) && probe.kind() == ShtKind::SHT3X, "SHT31 bad read changed the kind");
-    uint32_t serial = 0;
-    EXPECT(probe.readSerial(bus, serial) && serial == 0x0A0B0C0DUL, "serial 0x%08lX", (unsigned long)serial);
+static void testShtHeaterCommandsRefused() {
+    reset("SHT probe code refuses every SHT4x heater command, 0x24 0x00 included: nothing reaches the bus");
+    FakeShtBus bus;
+    uint16_t a = 0, b = 0;
+    const uint8_t heater[6] = {0x39, 0x32, 0x2F, 0x24, 0x1E, 0x15};
+    for (uint8_t command : heater) {
+        const uint8_t one[1] = {command};
+        EXPECT(!shtWords(bus, 0x44, one, 1, 10, a, b), "heater command 0x%02X was sent", command);
+    }
+    const uint8_t sht3xMeasure[2] = {0x24, 0x00};
+    EXPECT(!shtWords(bus, 0x44, sht3xMeasure, 2, 16, a, b), "0x24 0x00 was sent");
+    EXPECT(bus.commandWrites == 0 && bus.heaterFired == 0, "%d writes reached the bus, heater fired %d times",
+           bus.commandWrites, bus.heaterFired);
+    const uint8_t measure[1] = {0xFD};
+    EXPECT(shtWords(bus, 0x44, measure, 1, 10, a, b) && bus.commandWrites == 1, "a measurement was refused");
 }
 
-static void testShtProbeSwapFoundAgain() {
-    reset("Probe unplugged, an SHT40 plugged in where an SHT31 was: forgotten, then found safely");
-    FakeShtBus bus; bus.chip = ShtKind::SHT3X;
-    ShtProbe probe;
+static void testShtProbeReplugFoundAgain() {
+    reset("SHT40 unplugged and plugged back in: forgotten, then found again without a heater command");
+    FakeShtBus bus; ShtProbe probe;
     float rh = 0, t = 0;
-    EXPECT(probe.read(bus, rh, t) && probe.kind() == ShtKind::SHT3X, "SHT31 not found");
+    EXPECT(probe.read(bus, rh, t) && probe.kind() == ShtKind::SHT4X, "SHT40 not found");
     bus.present = false;
     EXPECT(!probe.read(bus, rh, t), "read from an unplugged probe");
     EXPECT(probe.kind() == ShtKind::NONE, "unplugged probe still %s", probe.kindName());
-    bus.present = true; bus.chip = ShtKind::SHT4X;
-    EXPECT(probe.read(bus, rh, t) && probe.kind() == ShtKind::SHT4X, "SHT40 not found after the swap");
+    bus.present = true;
+    EXPECT(probe.read(bus, rh, t) && probe.kind() == ShtKind::SHT4X, "SHT40 not found after the replug");
+    uint32_t serial = 0;
+    EXPECT(probe.readSerial(bus, serial) && serial == 0x12345678UL, "serial 0x%08lX", (unsigned long)serial);
     EXPECT(bus.heaterFired == 0, "heater fired %d times", bus.heaterFired);
 }
 
@@ -1346,9 +1339,9 @@ int main(int argc, char** argv) {
     testHeatRequestSkipsStaleAck();
     testShtCrcMatchesSensirion();
     testSht40BadFirstReadNoHeater();
-    testSht40FailedReadsKeepKind();
-    testSht31FoundBySerial();
-    testShtProbeSwapFoundAgain();
+    testSht40FailedReadsNeverHeat();
+    testShtHeaterCommandsRefused();
+    testShtProbeReplugFoundAgain();
     printf("\n%d checks, %d failures\n", checks, failures);
     return failures == 0 ? 0 : 1;
 }

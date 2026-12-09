@@ -1062,3 +1062,27 @@ in 2 min and 104 F in 5 min; 175 F start rose 43 F in 2 min; 222 F start rose 17
 - New `tools/test_tools.py` (29 tests, standard library). Each fix's test fails with the fix removed. `.gitignore` now
   ignores `__pycache__/`. Not done: folding `capture_serial.py` into the stamped version and `peek_port.py` into
   `reset_and_peek.py`; the command lines stay as documented.
+
+## 2026-12-09: dead code removed, SHT40 only, repo hygiene (nothing flashed)
+
+- Removed, each with no caller anywhere in `src/`, `include/`, `common/`, `nodes/`, `bringup/`, `test/`, `tools/`:
+  `StateMachine::autoRechargeAllowed()`, the write-only members `_stopReason`, `_rechargeStartEpoch` and
+  `_rechargeEndEpoch`, the unreachable S17 message case, a stray `//` in the `StopReason` enum, `duplicateCount`
+  (sensors.cpp), `Logger::ready()`, `uiLogoVisible()`, `uiSetDiagnosticsVisible()`, the relay driver's
+  `aux12vOn/Off` and `auxAc1/2On/Off` wrappers (the host test uses `setChannel` for K1) and the `writePair` pass-through.
+  S17 stays in the enum and in `STOP_TEXTS` as a reserved code. No behavior change; the host simulation is unchanged
+  except for the SHT tests below.
+- `common/sht_probe.h` is SHT40 only (user decision: every humidity sensor is an SHT40). The SHT31 path and
+  `ShtKind::SHT3X` are gone. The heater guard is stronger: `shtWords()` refuses every SHT4x heater command
+  (0x39, 0x32, 0x2F, 0x24, 0x1E, 0x15), not only the old `0x24 0x00` fallback. The 0x24 guard tests stay (bad first
+  read, 20 failed reads), plus a new one that sends every heater command and checks nothing reaches the bus. With
+  the guard removed or the old fallback put back, those tests fail (heater fired 7 and 20 times).
+- **Not removed: `-mfix-esp32-psram-cache-issue`** in `platformio.ini`. The audit called it a leftover for the original
+  ESP32. Built without it, the image is 15,216 bytes smaller (1,864,368 against 1,879,584), so the compiler does emit
+  code for it on the S3. It concerns PSRAM access, and the display flashes are a PSRAM problem, so it stays until
+  someone can try it with the display in front of them.
+- `captures/*.txt` is now git-ignored (one capture, `glitch-stamped.txt`, was already tracked and stays; use
+  `git add -f` for a finished one). The sub-project `.gitignore` and `.vscode/extensions.json` files are committed.
+  The template READMEs in `include/`, `lib/` and `test/` are deleted.
+- Left for the user: `nodes/heltec-sensor-test` (retired by the I2C plan; still builds), and the "SHT31s" comment at
+  `include/config.h:216` (config.h comment edits were not allowed in this batch).

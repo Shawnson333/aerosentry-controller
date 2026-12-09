@@ -25,7 +25,6 @@ static volatile bool beaconReady = false;
 static bool radioReady = false;
 static bool haveSequence = false;
 static uint32_t lastSequence = 0;
-static uint32_t duplicateCount = 0;
 
 static bool ageOk(uint32_t maxAgeMs) {
     if (!sensors.valid || sensors.timestamp == 0) return false;
@@ -168,10 +167,7 @@ bool sensorsUpdate() {
     // The sensor node sends each packet twice (SEND_REPEAT_COUNT). Keep the
     // first copy so timestamps, logs and gap analysis see one packet per
     // sequence number. A node reboot restarts at 0, which is accepted.
-    if (haveSequence && packet.sequence == lastSequence) {
-        duplicateCount++;
-        return false;
-    }
+    if (haveSequence && packet.sequence == lastSequence) return false;
     haveSequence = true;
     lastSequence = packet.sequence;
 

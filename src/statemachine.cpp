@@ -151,10 +151,6 @@ static void defaultStopDetail(StopReason reason, char* buf, size_t size) {
             snprintf(buf, size, "%u dry samples, then %u safety samples at or below %.0f%%.",
                      (unsigned)RECHARGE_GOOD_CYCLES, (unsigned)SAFETY_SAMPLE_COUNT, RECHARGE_TARGET_RH);
             break;
-        case StopReason::RECHARGE_MAX_TIME:
-            snprintf(buf, size, "%lu h at temperature. Cool down and safety check passed.",
-                     (unsigned long)(RECHARGE_MAX_MS / 3600000UL));
-            break;
         default:
             if (size > 0) buf[0] = '\0';
             break;
@@ -215,7 +211,6 @@ StateMachine::StateMachine()
     , _pendingCmd(Command::NONE)
     , _pendingSource(CommandSource::LOCAL)
     , _autoRechargeArmed(false)
-    , _stopReason(StopReason::NONE)
     , _stopMessage(nullptr)
     , _manualPhase(ManualPhase::ON)
     , _autoPhase(AutoPhase::DRYING)
@@ -268,8 +263,6 @@ StateMachine::StateMachine()
     , _valveCheckMs(0)
     , _autoQuickCycles(0)
     , _safetyCheckCount(0)
-    , _rechargeStartEpoch(0)
-    , _rechargeEndEpoch(0)
     , _purgeSeen(false)
     , _purgeQualified(false)
     , _thermalLatched(false)
@@ -293,7 +286,6 @@ StateMachine::StateMachine()
 void StateMachine::begin() {
     _mode = SystemMode::IDLE;
     _pendingCmd = Command::NONE;
-    _stopReason = StopReason::NONE;
     _stopMessage = nullptr;
     _pumpOn = false;
     _heaterOn = false;
@@ -321,8 +313,6 @@ void StateMachine::begin() {
     _valveCheckMs = 0;
     _autoQuickCycles = 0;
     _safetyCheckCount = 0;
-    _rechargeStartEpoch = 0;
-    _rechargeEndEpoch = 0;
     _appliedPump = false;
     _appliedHeater = false;
     _appliedFan = false;
@@ -522,7 +512,6 @@ bool StateMachine::command(Command cmd, CommandSource source) {
 }
 
 void StateMachine::reportRestart(SystemMode interrupted, const char* cause) {
-    _stopReason = StopReason::CONTROLLER_RESTART;
     formatStopMessage(_stopText, sizeof(_stopText), StopReason::CONTROLLER_RESTART,
                       interrupted, cause, false);
     _stopMessage = _stopText;
@@ -533,7 +522,6 @@ void StateMachine::reportRestart(SystemMode interrupted, const char* cause) {
 
 const char* StateMachine::takeStopMessage() {
     const char* message = _stopMessage;
-    _stopReason = StopReason::NONE;
     _stopMessage = nullptr;
     return message;
 }
@@ -545,7 +533,6 @@ void StateMachine::enterMode(SystemMode newMode) {
     _phaseStartTime = _modeStartTime;
     _inGracePeriod = true;
     _rechargeGoodCycles = 0;
-    _stopReason = StopReason::NONE;
     _stopMessage = nullptr;
     _lastLogTime = millis();
     resetSaturation();
@@ -580,7 +567,6 @@ void StateMachine::enterMode(SystemMode newMode) {
             // pass from a fresh chamber reading. The heater is never switched on here.
             _heaterOn = false;
             _valveEnergized = true;
-            _rechargeStartEpoch = systemClockEpoch();
             _rechargeFailure = false;
             _rechargeFailureReason = StopReason::NONE;
             _chamberReachedTarget = false;
@@ -643,9 +629,7 @@ void StateMachine::stopWith(StopReason reason, const char* detail, bool afterCoo
         // off above. No new message, and a message still waiting is kept.
         return;
     }
-    _stopReason = reason;
     if (oldMode == SystemMode::RECHARGE) {
-        _rechargeEndEpoch = systemClockEpoch();
         _rechargeFailure = false;
         _chamberReachedTarget = false;
         _rechargeTimedOut = false;
@@ -915,7 +899,6 @@ void StateMachine::updateRecharge(bool sensorsOk) {
                 if (_rechargeFailure) {
                     StopReason reason = _rechargeFailureReason;
                     _valveEnergized = false;
-                    _rechargeEndEpoch = systemClockEpoch();
                     stopWith(reason, nullptr, true);
                     return;
                 }
@@ -985,7 +968,6 @@ void StateMachine::updateRecharge(bool sensorsOk) {
                                   probeDriedWithin(Probe::TO_ENGINE, SAFETY_PREP_DRIED_MS + SAFETY_SAMPLE_INTERVAL_MS)
                                       ? "dried probe" : "probe not dried");
                     _valveEnergized = false;
-                    _rechargeEndEpoch = systemClockEpoch();
                     char detail[96];
                     snprintf(detail, sizeof(detail), "To-Engine read %.1f%% after the cool down. It must be %.0f%% or less.",
                              sensors.toEngineRH, RECHARGE_TARGET_RH);
@@ -1051,7 +1033,6 @@ void StateMachine::updateRecharge(bool sensorsOk) {
    it or stop as complete. A time-limited recharge with a passed safety check is a pass. */
 void StateMachine::finishRecharge() {
     _valveEnergized = false;
-    _rechargeEndEpoch = systemClockEpoch();
     runStateSetBeadsWet(false);
     const bool resumeWanted = _rechargeTriggeredByCycle &&
                               (_rechargeResumeMode == SystemMode::DRYER_MANUAL ||
@@ -1259,7 +1240,6 @@ void StateMachine::checkThermal() {
     _appliedPump = false;
     _appliedHeater = false;
     _appliedFan = false;
-    _stopReason = fault;
     formatStopMessage(_stopText, sizeof(_stopText), fault, SystemMode::IDLE, detail, false);
     _stopMessage = _stopText;
     printStopLine(fault, SystemMode::IDLE, _stopMessage);
@@ -1373,7 +1353,6 @@ void StateMachine::rechargeFailureCooldown(StopReason reason) {
         case RechargePhase::SAFETY_WAIT:
         case RechargePhase::PURGE:
             _valveEnergized = false;
-            _rechargeEndEpoch = systemClockEpoch();
             stopWith(reason, nullptr, true);
             return;
         case RechargePhase::COOLDOWN:

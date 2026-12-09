@@ -65,7 +65,6 @@ static void cbToggleDiag(lv_event_t* e) {
                       diagnosticsVisible ? "Hide main diag line" : "Show main diag line");
 }
 
-void uiSetDiagnosticsVisible(bool visible) { diagnosticsVisible = visible; }
 bool uiDiagnosticsVisible() { return diagnosticsVisible; }
 bool uiAdminVisible() {
     // A stop message or the idle logo may have replaced this screen: stop refreshing it then.

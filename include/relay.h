@@ -35,16 +35,6 @@ public:
     void valveFromOn();
     void valveFromOff();
 
-    /* Aux outputs. Not driven by any cycle - manual or future use.
-       K1 is a switched 12 V output. K7 and K8 are 120 V AC outputs, so
-       treat those two as mains switching. */
-    void aux12vOn();
-    void aux12vOff();
-    void auxAc1On();
-    void auxAc1Off();
-    void auxAc2On();
-    void auxAc2Off();
-
     /* Emergency stop: turn everything OFF (also ends a relay test pulse) */
     void allOff();
 
@@ -100,7 +90,6 @@ private:
     uint8_t _testPort1;
 
     bool writePairChecked(uint8_t reg, uint8_t port0, uint8_t port1);
-    void writePair(uint8_t reg, uint8_t port0, uint8_t port1);
     void applyState();
 };
 

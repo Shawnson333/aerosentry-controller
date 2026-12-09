@@ -10,7 +10,7 @@ end of `docs/PROJECT_NOTES.md`, then the 2026-12-04 sections at the end of `docs
 - Wiring (agreed): sensor bus SDA GPIO 1 (header 23), SCL GPIO 2 (header 25), mux RESET GPIO 21 (header 22).
   GPIO 47/48 stay with the SD card (logging later). Free: 3, 43, 44. Header pin numbers are from Waveshare's image.
 - Mux: "I2C Expansion Board" TCA9548A, VCC from 3V3, A0-A2 switches to GND (0x70), RESET has its own 10k.
-  Channels: J1 ch0 To-Engine SHT40, J2 ch1 From-Engine SHT40, J3 ch2 ambient (SHT40 or SHT31, user still choosing;
+  Channels: J1 ch0 To-Engine SHT40, J2 ch1 From-Engine SHT40, J3 ch2 ambient (SHT40, all humidity sensors are SHT40;
   mount away from the unit's heat), J4 ch3 DFRobot SEN0343 alone (address 0x00), J5 ch4 ADS1115 (0x48).
 - No pull-ups on the mux channels (user: keep it simple; the probes likely carry them). If a channel is unreliable,
   first fix is 10k SDA/SCL to 3V3 on that channel.
@@ -20,7 +20,7 @@ end of `docs/PROJECT_NOTES.md`, then the 2026-12-04 sections at the end of `docs
   12-03 bring-up). Commands: scan, serials, press [s] (pressure stream ~10/s for the water-column calibration),
   muxreset, p N, sweep, off, time, settime, banner. Codes B01-B17 (B08 retired; B10 = sensor bus did not start).
   Unverified: SEN0343 protocol (datasheet only, not checked against DFRobot's library; ESP32 addressing 0x00),
-  SHT31 path, header pins.
+  header pins.
 - Next steps with the user: flash the bring-up when told (check the USB serial number first), scan, read every sensor,
   water-column calibration of the SEN0343 (5 cm and 10 cm of water = about 490 and 980 Pa), then port the controller
   firmware to the 8DI-8RO.
@@ -47,5 +47,5 @@ end of `docs/PROJECT_NOTES.md`, then the 2026-12-04 sections at the end of `docs
 
 ## Picking up on another computer
 `git clone https://github.com/Shawnson333/aerosentry-controller.git`, `git checkout v1-beta`, install PlatformIO.
-Host sim needs `pio pkg install -g --tool "platformio/toolchain-gccmingw32"`. Serial captures live in `captures/` (only
-`recharge*.txt` is git-ignored); firmware backups live in Documents, not in git.
+Host sim needs `pio pkg install -g --tool "platformio/toolchain-gccmingw32"`. Serial captures live in `captures/` (every
+`captures/*.txt` is git-ignored, copy one in on purpose); firmware backups live in Documents, not in git.

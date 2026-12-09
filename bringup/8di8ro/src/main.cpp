@@ -224,11 +224,11 @@ static void scanSensorBus() {
     muxSelect(0xFF);
 }
 
-/* ---------------- SHT40 / SHT31 (common/sht_probe.h) ---------------- */
+/* ---------------- SHT40 (common/sht_probe.h) ---------------- */
 
-/* The probe code is shared with the host simulation. It never sends the SHT3x
-   measurement (0x24 0x00, an SHT4x heater command) to a chip that has not
-   answered as an SHT3x, and a failed read never changes the chip kind. */
+/* The probe code is shared with the host simulation. It sends only measure and serial
+   commands and refuses every SHT4x heater command, and a failed read never changes the
+   probe (an SHT3x measurement, 0x24 0x00, is a heater command on an SHT40). */
 class SensorBusSht : public ShtBus {
 public:
     bool write(uint8_t address, const uint8_t *data, uint8_t length) override {
@@ -249,7 +249,7 @@ static ShtProbe probes[8];  // one per mux channel; each finds its chip kind onc
 
 struct HumidityReading {
     bool ok;
-    const char *type;  // "SHT4x", "SHT3x" or "none"
+    const char *type;  // "SHT4x" or "none"
     uint8_t address;
     float rh, tempC;
 };

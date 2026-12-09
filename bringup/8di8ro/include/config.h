@@ -20,7 +20,7 @@
 /* Mux channels. Every sensor sits on its own channel; only the mux is on the main side. */
 #define CH_TO_ENGINE        0    // SHT40
 #define CH_FROM_ENGINE      1    // SHT40
-#define CH_AMBIENT          2    // SHT40 or SHT31
+#define CH_AMBIENT          2    // SHT40
 #define CH_PRESSURE         3    // DFRobot SEN0343 (LWLP5000-5XD), address 0x00, alone
 #define CH_ADC              4    // ADS1115, ADDR to GND
 

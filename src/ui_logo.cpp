@@ -34,10 +34,6 @@ void uiShowLogo() {
     lv_scr_load(logoScreen);
 }
 
-bool uiLogoVisible() {
-    return logoVisible;
-}
-
 // A warning replaced the logo. Forget the logo so the idle logo can come back later.
 void uiLogoHide() {
     bootSplash = false;
