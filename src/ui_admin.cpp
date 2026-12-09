@@ -67,7 +67,11 @@ static void cbToggleDiag(lv_event_t* e) {
 
 void uiSetDiagnosticsVisible(bool visible) { diagnosticsVisible = visible; }
 bool uiDiagnosticsVisible() { return diagnosticsVisible; }
-bool uiAdminVisible() { return adminVisible; }
+bool uiAdminVisible() {
+    // A stop message or the idle logo may have replaced this screen: stop refreshing it then.
+    if (adminVisible && lv_scr_act() != adminScreen) adminVisible = false;
+    return adminVisible;
+}
 
 void uiShowAdmin() {
     if (adminScreen == nullptr) {
@@ -142,7 +146,7 @@ void uiShowAdmin() {
 }
 
 void uiUpdateAdmin() {
-    if (!adminVisible || adminBody == nullptr) return;
+    if (!uiAdminVisible() || adminBody == nullptr) return;
 
     auto reading = [](char* buf, size_t size, bool valid, float value, const char* unit) {
         if (valid) snprintf(buf, size, "%.0f%s", value, unit);

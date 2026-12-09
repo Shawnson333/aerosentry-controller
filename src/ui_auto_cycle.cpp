@@ -10,7 +10,15 @@
 static lv_obj_t* autoScreen = nullptr;
 static lv_obj_t* targetLabel = nullptr;
 static lv_obj_t* autoRechargeCheck = nullptr;
-static uint8_t targetValue = 20;  // % RH
+
+/* The target lives in stateMachine.config (a remote start can change it), so the label is filled from
+   it every time the screen is shown and after every change (2026-12-09). */
+static void refreshValues() {
+    if (targetLabel == nullptr) return;
+    char buf[16];
+    snprintf(buf, sizeof(buf), "%d %%", (int)stateMachine.config.dryerTargetRH);
+    lv_label_set_text(targetLabel, buf);
+}
 
 static void cbAutoRechargeCheck(lv_event_t* e) {
     (void)e;
@@ -22,24 +30,14 @@ static void cbAutoRechargeCheck(lv_event_t* e) {
 
 static void cbPlusTarget(lv_event_t* e) {
     (void)e;
-    if (targetValue < 30) {
-        targetValue++;
-        char buf[16];
-        snprintf(buf, sizeof(buf), "%d %%", targetValue);
-        lv_label_set_text(targetLabel, buf);
-        stateMachine.config.dryerTargetRH = targetValue;
-    }
+    if (stateMachine.config.dryerTargetRH < 30) stateMachine.config.dryerTargetRH++;
+    refreshValues();
 }
 
 static void cbMinusTarget(lv_event_t* e) {
     (void)e;
-    if (targetValue > 15) {
-        targetValue--;
-        char buf[16];
-        snprintf(buf, sizeof(buf), "%d %%", targetValue);
-        lv_label_set_text(targetLabel, buf);
-        stateMachine.config.dryerTargetRH = targetValue;
-    }
+    if (stateMachine.config.dryerTargetRH > 15) stateMachine.config.dryerTargetRH--;
+    refreshValues();
 }
 
 static void cbStartAuto(lv_event_t* e) {
@@ -115,9 +113,6 @@ void uiShowAutoCycle() {
         lv_obj_set_style_text_font(lblTargetTitle, &lv_font_montserrat_28, 0);
 
         targetLabel = lv_label_create(autoScreen);
-        char buf[16];
-        snprintf(buf, sizeof(buf), "%d %%", targetValue);
-        lv_label_set_text(targetLabel, buf);
         lv_obj_align(targetLabel, LV_ALIGN_TOP_MID, 0, 160);
         lv_obj_set_style_text_color(targetLabel, lv_color_hex(UI_TEXT_COLOR), 0);
         lv_obj_set_style_text_font(targetLabel, &lv_font_montserrat_28, 0);
@@ -162,7 +157,8 @@ void uiShowAutoCycle() {
     }
 
     // The Manual Dryer screen has its own copy of this checkbox, so show the
-    // current setting every time, not only when the screen is first built.
+    // current settings every time, not only when the screen is first built.
+    refreshValues();
     if (stateMachine.config.allowAutoRecharge) {
         lv_obj_add_state(autoRechargeCheck, LV_STATE_CHECKED);
     } else {

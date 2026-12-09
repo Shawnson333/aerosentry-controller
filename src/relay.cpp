@@ -61,6 +61,10 @@ void RelayDriver::setChannel(uint8_t channel, bool on) {
     } else {
         _state &= (uint8_t)~bit;
     }
+    // An Admin relay test pulse owns the outputs until it ends (2026-12-09). Keep _state
+    // current, but do not write it: a case fan switching on in the middle of a pulse wrote
+    // the cycle outputs over the pin under test. update() restores _state when the pulse ends.
+    if (_testActive) return;
     applyState();
 }
 

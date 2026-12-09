@@ -31,6 +31,7 @@
 #include "probe_care.h"
 #include "logging.h"
 #include "system_clock.h"
+#include "clock_anchor.h"
 #include "sht_probe.h"
 
 extern std::vector<ProbeHeatRequest> hostHeatRequests;
@@ -1113,6 +1114,53 @@ static void testRechargeEntryWritesNoRelayDirectly() {
     EXPECT(heaterRelay(), "the heat-up ramp did not start");
 }
 
+/* ---------- batch 6 audit fixes 2026-12-09 ---------- */
+
+static void testClockReanchorKeepsSeconds() {
+    reset("Software clock: re-anchoring every 60.5 s keeps the sub-second part, also across the millis() wrap");
+    for (uint32_t startMs : {1000UL, 0xFFFFFFFFUL - 600000UL}) {
+        ClockAnchor anchor;
+        const time_t epoch0 = 1795000000;
+        anchor.set(epoch0, startMs);
+        uint32_t ms = startMs;
+        for (int i = 0; i < 240; ++i) {  // 4 hours of re-anchors, 60.5 s apart
+            ms += 60500UL;
+            anchor.reanchor(ms);
+            const time_t want = epoch0 + (time_t)((uint64_t)(ms - startMs) / 1000ULL);
+            EXPECT(anchor.now(ms) == want, "start %lu, re-anchor %d: clock %ld, want %ld", (unsigned long)startMs, i,
+                   (long)anchor.now(ms), (long)want);
+            if (anchor.now(ms) != want) break;
+        }
+        EXPECT(ms < startMs || startMs == 1000UL, "the wrap was not crossed");
+    }
+}
+
+static void testRelayTestPulseNotOverwritten() {
+    reset("Relay test pulse: the case fan switching on mid-pulse does not overwrite the pin under test");
+    const uint8_t pin = 7;
+    EXPECT(relay.testPulseStart(0, pin, RELAY_TEST_PULSE_MS), "test pulse refused");
+    EXPECT(hostRelayPort0() == (1 << pin), "port 0x%02X at the start of the pulse", hostRelayPort0());
+    relay.fanOn();  // what updateFan() does when the chip gets hot
+    EXPECT(hostRelayPort0() == (1 << pin), "the fan write replaced the test pin: port 0x%02X", hostRelayPort0());
+    hostNowMs += RELAY_TEST_PULSE_MS + 100;
+    relay.update();
+    EXPECT(hostRelayPort0() == (1 << RELAY_BIT_FAN), "after the pulse the cycle outputs did not return: 0x%02X",
+           hostRelayPort0());
+    relay.allOff();
+    EXPECT(hostRelayPort0() == 0, "allOff left 0x%02X", hostRelayPort0());
+}
+
+static void testHeatRequestSkipsStaleAck() {
+    reset("Probe dry request after a controller restart: a number equal to the node's old ack is skipped");
+    Plant p;
+    p.heatAck = 1;  // the sensor node still holds the last number a previous controller session used
+    runFor(p, 3000);
+    EXPECT(probeDry(Probe::TO_ENGINE, 2, "test"), "probeDry refused");
+    runFor(p, 8000);
+    EXPECT(p.toPulses >= 1, "the node ignored the request (%lu pulses): its number matched the old ack",
+           (unsigned long)p.toPulses);
+}
+
 /* ---------- SHT probe access (common/sht_probe.h, 8DI-8RO) ---------- */
 
 /* One fake probe on a mux channel. Worst case for the heater: an SHT4x acts
@@ -1293,6 +1341,9 @@ int main(int argc, char** argv) {
     testDryerAcrossMillisRollover();
     testOldPurgeNotRecent();
     testRechargeEntryWritesNoRelayDirectly();
+    testClockReanchorKeepsSeconds();
+    testRelayTestPulseNotOverwritten();
+    testHeatRequestSkipsStaleAck();
     testShtCrcMatchesSensirion();
     testSht40BadFirstReadNoHeater();
     testSht40FailedReadsKeepKind();

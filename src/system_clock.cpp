@@ -1,5 +1,6 @@
 #include "system_clock.h"
 #include "config.h"
+#include "clock_anchor.h"
 #include <Preferences.h>
 #include <Wire.h>
 #include <time.h>
@@ -11,8 +12,7 @@ static const uint8_t DS3231_OSF = 0x80;
 static const uint8_t DS3231_EOSC = 0x80;
 static const time_t MIN_BOOT_RTC_EPOCH = 1700000000; // Reject an unset 2000-era clock.
 
-static time_t baseEpoch = 0;
-static uint32_t baseMillis = 0;
+static ClockAnchor anchor;  // include/clock_anchor.h
 static bool initialized = false;
 #define CLOCK_FLASH_SAVE_MS (30UL * 60UL * 1000UL)  // software-clock fallback only
 static bool rtcPresent = false;
@@ -20,12 +20,11 @@ static bool rtcReady = false;
 static Preferences clockStore;
 
 static time_t currentEpoch() {
-    return baseEpoch + (time_t)((millis() - baseMillis) / 1000UL);
+    return anchor.now(millis());
 }
 
 static void setBaseEpoch(time_t epoch) {
-    baseEpoch = epoch;
-    baseMillis = millis();
+    anchor.set(epoch, millis());
 }
 
 static bool validBcd(uint8_t value) {
@@ -224,7 +223,9 @@ void systemClockSave() {
         clockStore.putUInt("clock", (uint32_t)fallbackEpoch);
         Serial.println(F("Clock fallback saved to flash"));
     }
-    setBaseEpoch(fallbackEpoch); // Re-anchor periodically so millis() rollover cannot accumulate.
+    // Re-anchor periodically so millis() rollover cannot accumulate. Keep the sub-second
+    // remainder: setBaseEpoch(currentEpoch()) dropped it, so the clock lost about 0.5 s a minute.
+    anchor.reanchor(millis());
 }
 
 void systemClockSavePurge() {

@@ -57,21 +57,45 @@ static void copyText(char *dest, size_t size, const char *text) {
     dest[out] = '\0';
 }
 
-static bool ensurePeer() {
-    if (!peerKnown) return false;
-    if (peerAdded) return true;
+/* The peer is written from the ESP-NOW callback (radioLinkNotePeer) and used by the main
+   loop, so every access goes through linkMux (2026-12-09). The main loop works on a copy. */
+static bool peerSnapshot(uint8_t mac[6], bool &added) {
+    portENTER_CRITICAL(&linkMux);
+    const bool known = peerKnown;
+    memcpy(mac, peerMac, 6);
+    added = peerAdded;
+    portEXIT_CRITICAL(&linkMux);
+    return known;
+}
+
+static bool peerIsKnown() {
+    uint8_t mac[6];
+    bool added = false;
+    return peerSnapshot(mac, added);
+}
+
+static bool ensurePeer(uint8_t mac[6]) {
+    bool added = false;
+    if (!peerSnapshot(mac, added)) return false;
+    if (added) return true;
     esp_now_peer_info_t peer = {};
-    memcpy(peer.peer_addr, peerMac, 6);
+    memcpy(peer.peer_addr, mac, 6);
     peer.channel = AEROSENTRY_ESPNOW_CHANNEL;
     peer.encrypt = false;
-    const esp_err_t result = esp_now_add_peer(&peer);
-    peerAdded = result == ESP_OK || result == ESP_ERR_ESPNOW_EXIST;
-    return peerAdded;
+    const esp_err_t result = esp_now_add_peer(&peer);  // not inside the critical section
+    const bool ok = result == ESP_OK || result == ESP_ERR_ESPNOW_EXIST;
+    if (ok) {
+        portENTER_CRITICAL(&linkMux);
+        if (memcmp(peerMac, mac, 6) == 0) peerAdded = true;  // the peer may have changed meanwhile
+        portEXIT_CRITICAL(&linkMux);
+    }
+    return ok;
 }
 
 static void sendPacket(const uint8_t *data, size_t length) {
-    if (!ensurePeer()) return;
-    esp_now_send(peerMac, data, length);
+    uint8_t mac[6];
+    if (!ensurePeer(mac)) return;
+    esp_now_send(mac, data, length);
 }
 
 static void buildStatus(LinkStatus &status) {
@@ -195,10 +219,13 @@ static void applyCommand(const LinkCommand &command, bool fromBridge, const uint
 
 void radioLinkNotePeer(const uint8_t *mac) {
     if (mac == nullptr || !isBridge(mac)) return;  // only the bridge gets status replies
-    if (peerKnown && memcmp(peerMac, mac, 6) == 0) return;
-    memcpy(peerMac, mac, 6);
-    peerKnown = true;
-    peerAdded = false;
+    portENTER_CRITICAL(&linkMux);
+    if (!(peerKnown && memcmp(peerMac, mac, 6) == 0)) {
+        memcpy(peerMac, mac, 6);
+        peerKnown = true;
+        peerAdded = false;
+    }
+    portEXIT_CRITICAL(&linkMux);
 }
 
 void radioLinkAccept(const uint8_t *mac, const uint8_t *data, int len) {
@@ -250,7 +277,7 @@ void radioLinkUpdate() {
     }
     if (haveCommand) {
         applyCommand(command, fromBridge, mac);
-    } else if (peerKnown) {
+    } else if (peerIsKnown()) {
         LinkStatus status;
         buildStatus(status);
         if (statusKey(status) != lastStatusKey || millis() - lastStatusMs >= REMOTE_STATUS_INTERVAL_MS) {

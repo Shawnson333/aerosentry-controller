@@ -137,8 +137,13 @@ bool probeDry(Probe probe, uint8_t pulses, const char* reason) {
     if (probeBusy(probe)) return true;  // already drying
     if (pulses < 1) pulses = 1;
     if (pulses > 3) pulses = 3;
-    c.pendingSeq = nextSeq;
-    nextSeq = (uint8_t)(nextSeq == 255 ? 1 : nextSeq + 1);
+    // A request number equal to the node's last acknowledgement would be ignored by the
+    // node and read as already acknowledged here. After a controller restart the node still
+    // holds the old number, so skip it (2026-12-09). Numbers run 1-255; 0 is never used.
+    uint8_t seq = nextSeq;
+    if (sensors.heatAck != 0 && seq == sensors.heatAck) seq = (uint8_t)(seq == 255 ? 1 : seq + 1);
+    c.pendingSeq = seq;
+    nextSeq = (uint8_t)(seq == 255 ? 1 : seq + 1);
     c.pendingPulses = pulses;
     c.sends = 0;
     c.lastRequestMs = millis();

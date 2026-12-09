@@ -1011,3 +1011,29 @@ in 2 min and 104 F in 5 min; 175 F start rose 43 F in 2 min; 222 F start rose 17
   state only. `CLAUDE.md` is a one-line pointer. `.gitattributes` added (`* text=auto`).
 - The old always-loaded text is in git history (commit before this one). Nothing in the rules was relaxed; values the
   rules quoted are now named by their `config.h` constant.
+
+## 2026-12-09: firmware small fixes from the audit (nothing flashed)
+
+- Idle logo: `loop()` runs `uiLoop()` only when LVGL started. Without a display the logo timer would have created
+  LVGL objects 3 minutes after boot, before `lv_init()`. **Build only; no way to test it in the simulation.**
+- ESP-NOW peer (`src/radio_link.cpp`): the bridge's MAC and state are written from the receive callback, so every
+  access now goes through `linkMux` and the main loop works on a copy (`esp_now_add_peer` stays outside the lock).
+  Same behavior, no race. **Build only.**
+- Probe heat requests: a request number equal to the sensor node's last acknowledgement is skipped. After a controller
+  restart the node still holds the old number, which the node ignored while the controller read it as acknowledged,
+  so the probe was not dried. Chosen over seeding a random start, which still collides 1 time in 255.
+- Software clock (`include/clock_anchor.h`, used by `src/system_clock.cpp`): the 60 s re-anchor dropped the
+  sub-second part and ran about 0.5 s a minute slow (about 12 min/day) when the RTC is missing or invalid. It now
+  keeps the remainder. Only matters without a working DS3231M. **Build only for `system_clock.cpp`; the anchor
+  arithmetic itself is tested, including across the millis() wrap.**
+- Relay test: a case fan (or any `setChannel` call) during an Admin relay test pulse no longer writes the cycle
+  outputs over the pin under test; the pulse ends on time and restores them.
+- UI: Manual Dryer and Auto Cycle screens read and write `stateMachine.config` directly (they kept private copies, so a
+  value changed by a remote start was not shown and the next +/- overwrote it). Admin counts as visible only while its
+  screen is the active one, so it stops refreshing under a stop message or the logo. **Build only; nothing here has
+  been seen on the display.**
+- Not changed: Admin still reads the `sensors` globals directly (diagnostics only, no getter exists) and its
+  buttons call `probeDry` / `runStateSetBeadsWet` (bench actions); the relay test screen still runs four I2C reads a
+  second while it is shown.
+- Host simulation: 3 new scenarios (clock re-anchor across the wrap, relay test pulse vs the fan, stale heat-request
+  number). Each fails with its fix reverted.

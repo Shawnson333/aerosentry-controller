@@ -13,8 +13,20 @@ static lv_obj_t* setupScreen = nullptr;
 static lv_obj_t* onTimeLabel = nullptr;
 static lv_obj_t* offTimeLabel = nullptr;
 static lv_obj_t* autoRechargeCheck = nullptr;
-static uint8_t onTimeValue = 3;
-static uint16_t offTimeValue = 1;
+
+/* The settings live in stateMachine.config (a remote start can change them), so the labels are
+   filled from it every time the screen is shown and after every change (2026-12-09). */
+static void refreshValues() {
+    char buf[16];
+    if (onTimeLabel) {
+        snprintf(buf, sizeof(buf), "%d min", (int)stateMachine.config.dryerOnMinutes);
+        lv_label_set_text(onTimeLabel, buf);
+    }
+    if (offTimeLabel) {
+        snprintf(buf, sizeof(buf), "%d hr", (int)stateMachine.config.dryerOffHours);
+        lv_label_set_text(offTimeLabel, buf);
+    }
+}
 
 static void cbAutoRechargeCheck(lv_event_t* e) {
     (void)e;
@@ -26,46 +38,26 @@ static void cbAutoRechargeCheck(lv_event_t* e) {
 
 static void cbPlusOn(lv_event_t* e) {
     (void)e;
-    if (onTimeValue < 5) {
-        onTimeValue++;
-        char buf[16];
-        snprintf(buf, sizeof(buf), "%d min", onTimeValue);
-        lv_label_set_text(onTimeLabel, buf);
-        stateMachine.config.dryerOnMinutes = onTimeValue;
-    }
+    if (stateMachine.config.dryerOnMinutes < 5) stateMachine.config.dryerOnMinutes++;
+    refreshValues();
 }
 
 static void cbMinusOn(lv_event_t* e) {
     (void)e;
-    if (onTimeValue > 1) {
-        onTimeValue--;
-        char buf[16];
-        snprintf(buf, sizeof(buf), "%d min", onTimeValue);
-        lv_label_set_text(onTimeLabel, buf);
-        stateMachine.config.dryerOnMinutes = onTimeValue;
-    }
+    if (stateMachine.config.dryerOnMinutes > 1) stateMachine.config.dryerOnMinutes--;
+    refreshValues();
 }
 
 static void cbPlusOff(lv_event_t* e) {
     (void)e;
-    if (offTimeValue < 3) {
-        offTimeValue++;
-        char buf[16];
-        snprintf(buf, sizeof(buf), "%d hr", offTimeValue);
-        lv_label_set_text(offTimeLabel, buf);
-        stateMachine.config.dryerOffHours = offTimeValue;
-    }
+    if (stateMachine.config.dryerOffHours < 3) stateMachine.config.dryerOffHours++;
+    refreshValues();
 }
 
 static void cbMinusOff(lv_event_t* e) {
     (void)e;
-    if (offTimeValue > 1) {
-        offTimeValue--;
-        char buf[16];
-        snprintf(buf, sizeof(buf), "%d hr", offTimeValue);
-        lv_label_set_text(offTimeLabel, buf);
-        stateMachine.config.dryerOffHours = offTimeValue;
-    }
+    if (stateMachine.config.dryerOffHours > 1) stateMachine.config.dryerOffHours--;
+    refreshValues();
 }
 
 static void cbAutoCycle(lv_event_t* e) {
@@ -143,9 +135,6 @@ void uiShowDryerSetup() {
         lv_obj_set_style_text_font(lblOnTitle, &lv_font_montserrat_28, 0);
 
         onTimeLabel = lv_label_create(setupScreen);
-        char buf[16];
-        snprintf(buf, sizeof(buf), "%d min", onTimeValue);
-        lv_label_set_text(onTimeLabel, buf);
         lv_obj_align(onTimeLabel, LV_ALIGN_TOP_MID, 0, 120);
         lv_obj_set_style_text_color(onTimeLabel, lv_color_hex(UI_TEXT_COLOR), 0);
         lv_obj_set_style_text_font(onTimeLabel, &lv_font_montserrat_28, 0);
@@ -158,8 +147,6 @@ void uiShowDryerSetup() {
         lv_obj_set_style_text_font(lblOffTitle, &lv_font_montserrat_28, 0);
 
         offTimeLabel = lv_label_create(setupScreen);
-        snprintf(buf, sizeof(buf), "%d hr", offTimeValue);
-        lv_label_set_text(offTimeLabel, buf);
         lv_obj_align(offTimeLabel, LV_ALIGN_TOP_MID, 0, 235);
         lv_obj_set_style_text_color(offTimeLabel, lv_color_hex(UI_TEXT_COLOR), 0);
         lv_obj_set_style_text_font(offTimeLabel, &lv_font_montserrat_28, 0);
@@ -216,7 +203,8 @@ void uiShowDryerSetup() {
     }
 
     // The Auto Cycle screen has its own copy of this checkbox, so show the
-    // current setting every time, not only when the screen is first built.
+    // current settings every time, not only when the screen is first built.
+    refreshValues();
     if (stateMachine.config.allowAutoRecharge) {
         lv_obj_add_state(autoRechargeCheck, LV_STATE_CHECKED);
     } else {

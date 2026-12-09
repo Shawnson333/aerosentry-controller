@@ -157,7 +157,9 @@ void loop() {
         }
     }
 
-    uiLoop();
+    // No LVGL without a display: the idle logo timer in uiLoop() would otherwise
+    // create objects before lv_init() has run.
+    if (lvglReady) uiLoop();
     const uint32_t loopMs = millis() - loopStart;
     if (loopMs > loopMaxMs) {
         loopMaxMs = loopMs;
