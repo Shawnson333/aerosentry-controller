@@ -14,7 +14,7 @@ end of `docs/PROJECT_NOTES.md`, then the 2026-12-04 sections at the end of `docs
   mount away from the unit's heat), J4 ch3 DFRobot SEN0343 alone (address 0x00), J5 ch4 ADS1115 (0x48).
 - No pull-ups on the mux channels (user: keep it simple; the probes likely carry them). If a channel is unreliable,
   first fix is 10k SDA/SCL to 3V3 on that channel.
-- ADS1115 (Adafruit, as built 2026-12-09): A- (AGND) - NTC - A0 - 10k - A+ (AVDD); NTC on the low side, A1 to A+. SEN0343 on 3V3, port T to the tee, sensor above the tee.
+- ADS1115 (Adafruit, as built 2026-12-09): A- (AGND) - NTC - A0 - 10k - A+ (AVDD); NTC on the low side, A1 to A+. SEN0343 on 3V3, high port (the one closer to its connector) to the tee, sensor above the tee.
   Flyback diodes across the pump and valve coils (pump switching is the suspect for the pressure spikes).
 - Bring-up firmware for this plan: `bringup/8di8ro` (bf67fd2). Builds; NOT flashed (the board still runs the
   12-03 bring-up). Commands: scan, serials, press [s] (pressure stream ~10/s for the water-column calibration),

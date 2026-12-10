@@ -1107,8 +1107,9 @@ in 2 min and 104 F in 5 min; 175 F start rose 43 F in 2 min; 222 F start rose 17
   bring-up (datasheet) Pa: 2.5 cm about 75-83, 5 cm about 165-178, 10 cm about 310-313. Linear through zero, about
   31.7 bring-up Pa per cm of water against 98.1 Pa per cm physical: the sensor reads about 3.1x low on the datasheet
   scale (2.6x on DFRobot's). If the water column is right, full scale is about +/-1,550 Pa (about 16 cm of water).
-  First run (tube on the other port) gave the same size with the sign reversed; the ports are unlabelled.
+  First run (tube on the other port) gave the same size with the sign reversed. The ports are unlabelled: the HIGH
+  port (positive reading) is the one closer to the board's connector (user, 2026-12-09). Vent tube goes there.
 - A drop left in the tube end shifted the zero by about -20 bring-up Pa for a minute or more (the pump-off reference
   covers this in the vent check, as with the HX711).
-- Unverified: the 3.1x factor (hand depths, about +/-10% between dunks), which physical port is high, and the vent
+- Unverified: the 3.1x factor (hand depths, about +/-10% between dunks), and the vent
   thresholds (need pump pulses on the real vent, with AC power, when the user says so).
