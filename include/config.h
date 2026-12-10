@@ -141,10 +141,11 @@
 #define RECHARGE_PURGE_SEGMENT_MS   300000UL   // pump on this long per segment (3 segments)
 #define RECHARGE_PURGE_FLOW_CHECK_AFTER_MS 15000UL // start watching the running pressure this long into a segment
 #define RECHARGE_PURGE_LOW_MS       10000UL    // pressure below the minimum step this long: stop S09
-/* Recharge max 6 hours, counted from the moment the chamber first reaches target. The
-   -24h build env (checklist 8.6, test only) overrides it to 24 h from platformio.ini. */
+/* Recharge max 16 hours (user, 2026-12-10; was 6 h: the 2026-12-03 runs were still drying after about 14 h hot),
+   counted from the moment the chamber first reaches target. The -24h build env (checklist 8.6, test only)
+   overrides it to 24 h from platformio.ini. */
 #ifndef RECHARGE_MAX_MS
-#define RECHARGE_MAX_MS         21600000UL
+#define RECHARGE_MAX_MS         57600000UL
 #endif
 #define RECHARGE_HEATUP_MAX_MS  3600000UL  // Backstop: chamber must reach target within 1 hour of start, or stop (S14)
 /* Heater response check (user idea, 2026-11-24). While the heater is
@@ -154,11 +155,23 @@
    2 minutes from cold (82 F start) and 17 F in 2 minutes from 222 F; in the
    hold the heater takes the chamber back up across the RECHARGE_TEMP_HYSTERESIS_F band in about a minute. So a working
    heater never comes near this, and a dead one is caught in minutes in any
-   phase, not after the 1 h backstop (heat-up) or the 6 h limit (hold). */
+   phase, not after the 1 h backstop (heat-up) or the RECHARGE_MAX_MS limit (hold). */
 #define HEATER_RESPONSE_MS      240000UL   // 4 min of heater-on time
 #define HEATER_MIN_RISE_F       10.0f      // ...must raise the chamber this much
-#define RECHARGE_TARGET_RH      15.0f      // To-Engine RH that counts as a good cycle
+#define RECHARGE_TARGET_RH      15.0f      // To-Engine RH that counts as a good cycle (end rule without an ambient reading)
 #define RECHARGE_GOOD_CYCLES    3          // Consecutive good samples required
+/* Recharge end rule with the ambient sensor (user, 2026-12-10; the 8DI-8RO has one, the 4.3 does not). The water
+   ratio is the vapour pressure at the hot exhaust (To-Engine, at each pulse end) over the ambient sensor's, the
+   formula of tools/recharge_moisture.py. After RECHARGE_MIN_HOT_MS at temperature the hot phase ends when, for
+   RECHARGE_GOOD_CYCLES pulses in a row, the ratio is RECHARGE_END_RATIO or less, or it fell less than
+   RECHARGE_PLATEAU_FALL since RECHARGE_PLATEAU_MS ago (stopped falling). Without a fresh ambient reading the
+   RECHARGE_TARGET_RH rule above decides. RECHARGE_MAX_MS stays the backstop. Starting points, to be tuned from
+   the "Recharge ratio" lines of the first runs. */
+#define RECHARGE_MIN_HOT_MS       7200000UL  // 2 h at temperature before the ratio can end the hot phase
+#define RECHARGE_END_RATIO        1.25f      // exhaust water within 1.25x the ambient's
+#define RECHARGE_PLATEAU_MS       3600000UL  // compare with the ratio from this long ago...
+#define RECHARGE_PLATEAU_FALL     0.05f      // ...a fall smaller than this fraction counts as stopped falling
+#define RECHARGE_RATIO_KEEP_MS    300000UL   // keep one ratio every 5 min for that comparison
 #define RECHARGE_PULSE_ON_MS    10000UL    // Recharge pump on time, first hour
 #define RECHARGE_FIRST_PULSE_MS 10000UL    // First pulse also flushes the soaked probes
 #define RECHARGE_PULSE_WAIT_MS  60000UL    // Recharge pump off time between pulses (1 min, both stages)

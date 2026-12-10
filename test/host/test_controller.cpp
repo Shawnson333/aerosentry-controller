@@ -611,12 +611,15 @@ static void testFailureDuringSafetyCheck() {
 }
 
 static void testMaxRunTime() {
-    reset("Hot readings never reach the target: 6 h limit, cool down, safety check passes, ends S16");
+    reset("Hot readings never reach the target: 16 h limit, cool down, safety check passes, ends S16");
     Plant p;
     p.model = [](Plant& q) { q.toRH = q.chamberF < 130.0f ? 10.0f : 50.0f; };
     EXPECT(startRecharge(p), "recharge start refused");
-    EXPECT(runUntil(p, idle, 10UL * 3600000UL, 50), "never stopped");
-    EXPECT(logHas("Recharge 6h max at temperature"), "no max-time latch");
+    EXPECT(runUntil(p, idle, 20UL * 3600000UL, 50), "never stopped");
+    char latch[48];
+    snprintf(latch, sizeof(latch), "Recharge %luh max at temperature", (unsigned long)(RECHARGE_MAX_MS / 3600000UL));
+    EXPECT(RECHARGE_MAX_MS == 16UL * 3600000UL, "RECHARGE_MAX_MS is not the user's 16 h");
+    EXPECT(logHas(latch), "no max-time latch");
     EXPECT(logHas("Stop: S16 RECHARGE_COMPLETE"), "a passed safety check after the time limit was not S16");
     EXPECT(!logHas("S17"), "S17 should no longer be produced");
     EXPECT(logHas("time limit, cool down safety check passed"), "time-limit note missing");
@@ -1463,6 +1466,90 @@ static void testPurgeStrayReadingNoStop() {
     EXPECT(logHas("Stop: S16 RECHARGE_COMPLETE"), "no S16 stop");
 }
 
+/* ---------- recharge end rule with the ambient sensor (2026-12-10) ---------- */
+
+static const float AMB_RH = 50.0f, AMB_C = 20.0f;
+static float satKpa(float c) { return 0.61094f * expf(17.625f * c / (c + 243.04f)); }
+
+/* The 4.3's packet has no ambient field: the test writes the reading the 8DI-8RO would have. */
+static void setAmbient(bool valid) {
+    sensors.ambientValid = valid;
+    if (!valid) return;
+    sensors.ambientRH = AMB_RH;
+    sensors.ambientTemp = AMB_C;
+    sensors.ambientTimestamp = hostNowMs;
+}
+
+/* Exhaust at this water ratio against the ambient above while hot (probe at 40 C, so even a ratio
+   of 4 is a real RH, 63%); dry and cool once the chamber has cooled. */
+static void ratioModel(Plant& p, float ratio) {
+    if (p.chamberF >= 240.0f && p.hotSince == 0) p.hotSince = hostNowMs;
+    setAmbient(true);
+    if (p.hotSince != 0 && p.chamberF < 130.0f) { p.toRH = 10.0f; p.toC = 25.0f; return; }
+    p.toC = 40.0f;
+    p.toRH = fminf(100.0f, ratio * AMB_RH * satKpa(AMB_C) / satKpa(p.toC));
+}
+
+static float hoursHot(const Plant& p) { return p.hotSince == 0 ? 0.0f : (hostNowMs - p.hotSince) / 3600000.0f; }
+
+static void testRatioLowWaitsForMinimum() {
+    reset("Water ratio 1.1 after 30 min: the hot phase waits for the 2 h minimum, then ends on 3 low pulses");
+    Plant p;
+    p.model = [](Plant& q) { ratioModel(q, hoursHot(q) < 0.5f ? 3.0f : 1.1f); };
+    EXPECT(startRecharge(p), "recharge start refused");
+    EXPECT(runUntil(p, [] { return logHas("Recharge end: water ratio") || idle(); }, 5UL * 3600000UL),
+           "the ratio never ended the hot phase");
+    const float hot = hoursHot(p);
+    EXPECT(hot >= RECHARGE_MIN_HOT_MS / 3600000.0f, "ended after %.2f h, before the minimum", hot);
+    EXPECT(hot < RECHARGE_MIN_HOT_MS / 3600000.0f + 0.1f, "ended %.2f h hot, long after the minimum", hot);
+    EXPECT(logHas("at or below 1.25 for 3 pulses"), "not ended by the low ratio");
+    EXPECT(logHas("Recharge ratio 1.10"), "no ratio line");
+    EXPECT(runUntil(p, idle, 4UL * 3600000UL), "never finished");
+    EXPECT(logHas("Stop: S16 RECHARGE_COMPLETE"), "no S16 stop");
+}
+
+static void testRatioPlateauEnds() {
+    reset("Water ratio stuck at 2.0 (stopped falling): the hot phase ends at the 2 h minimum, not the 16 h max");
+    Plant p;
+    p.model = [](Plant& q) { ratioModel(q, 2.0f); };
+    EXPECT(startRecharge(p), "recharge start refused");
+    EXPECT(runUntil(p, [] { return logHas("Recharge end: water ratio") || idle(); }, 5UL * 3600000UL),
+           "the plateau never ended the hot phase");
+    const float hot = hoursHot(p);
+    EXPECT(hot >= 2.0f && hot < 2.1f, "ended %.2f h hot", hot);
+    EXPECT(logHas("stopped falling"), "not ended by the plateau");
+    EXPECT(runUntil(p, idle, 4UL * 3600000UL), "never finished");
+    EXPECT(logHas("Stop: S16 RECHARGE_COMPLETE"), "no S16 stop");
+}
+
+static void testRatioStillFallingKeepsHeating() {
+    reset("Water ratio still falling about 18% an hour: no plateau end, runs until it reaches 1.25 (about 5.8 h)");
+    Plant p;
+    p.model = [](Plant& q) { ratioModel(q, 4.0f * expf(-0.2f * hoursHot(q))); };
+    EXPECT(startRecharge(p), "recharge start refused");
+    EXPECT(runUntil(p, [] { return logHas("Recharge end: water ratio") || idle(); }, 10UL * 3600000UL),
+           "the ratio never ended the hot phase");
+    const float hot = hoursHot(p);
+    EXPECT(!logHas("stopped falling"), "a falling ratio was taken as a plateau");
+    EXPECT(logHas("at or below 1.25"), "not ended by the low ratio");
+    EXPECT(hot > 5.5f && hot < 6.2f, "ended %.2f h hot", hot);
+}
+
+static void testAmbientLostUsesFifteenPercentRule() {
+    reset("Ambient reading lost after 20 min hot: today's 15% rule ends the recharge, no ratio end");
+    Plant p;
+    p.model = [](Plant& q) {
+        dryingModel(q);  // To-Engine falls 1 point a minute once hot: 15% after about 75 min
+        setAmbient(hoursHot(q) < 0.34f);
+    };
+    EXPECT(startRecharge(p), "recharge start refused");
+    EXPECT(runUntil(p, idle, 6UL * 3600000UL), "never finished");
+    EXPECT(logHas("Recharge ratio"), "the ratio was never computed while ambient was there");
+    EXPECT(!logHas("Recharge end: water ratio"), "the ratio ended it without an ambient reading");
+    EXPECT(logHas("good 3/3"), "the 15%% rule did not end it");
+    EXPECT(logHas("Stop: S16 RECHARGE_COMPLETE"), "no S16 stop");
+}
+
 /* ---------- audit fixes 2026-12-09 ---------- */
 
 static bool ventUnsteady = false;
@@ -1809,6 +1896,10 @@ int main(int argc, char** argv) {
     testSwitchOnSpikeNoS20();
     testStuckValveWithOneHighReading();
     testPurgeStrayReadingNoStop();
+    testRatioLowWaitsForMinimum();
+    testRatioPlateauEnds();
+    testRatioStillFallingKeepsHeating();
+    testAmbientLostUsesFifteenPercentRule();
     testVentWaitRestartsAfterDropout();
     testResumeLogsS16();
     testResumeNeedsItsSensors();

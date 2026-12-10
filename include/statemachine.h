@@ -217,6 +217,15 @@ private:
     bool _thermalLatched;
     time_t _purgeEpoch;
     uint8_t _rechargeGoodCycles;
+    uint8_t _ratioLowCycles;        // Pulses in a row with the water ratio at or below RECHARGE_END_RATIO
+    uint8_t _ratioFlatCycles;       // Pulses in a row with the ratio no longer falling
+    static const uint8_t RATIO_RING = 16;  // one kept every RECHARGE_RATIO_KEEP_MS: 80 min
+    float _ratioValue[RATIO_RING];
+    uint32_t _ratioMs[RATIO_RING];
+    uint8_t _ratioHead;
+    uint8_t _ratioCount;
+    float _lastRatio;               // For the status text; valid while _lastRatioValid
+    bool _lastRatioValid;
     bool _heaterCheckArmed;         // Heater response check: a low point is being tracked
     float _heaterCheckLowF;         // Lowest chamber F since the heater last proved it works
     uint32_t _heaterOnMs;           // Heater-ON time since then
@@ -262,6 +271,8 @@ private:
     VentResult judgeVentPulse(const char* label);
     void trackVentPulse();
     int32_t ventPulseMedian(uint16_t newest) const;
+    bool rechargeRatioDone();
+    void resetRechargeRatio();
     void resetVentPulse();
     bool ventCheckReady() const;
     bool freezeVentReference();

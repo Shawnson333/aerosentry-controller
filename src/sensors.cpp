@@ -81,6 +81,10 @@ bool pressureReady() {
     return sampleFresh(sensors.pressureTimestamp);
 }
 
+bool ambientReady() {
+    return sensors.ambientValid && sampleFresh(sensors.ambientTimestamp);
+}
+
 static float fromCenti(int16_t value) {
     return value / 100.0f;
 }

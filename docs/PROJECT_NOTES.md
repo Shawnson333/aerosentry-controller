@@ -1218,3 +1218,22 @@ in 2 min and 104 F in 5 min; 175 F start rose 43 F in 2 min; 222 F start rose 17
   put back. Safety rule 3 (`.github/instructions/safety.instructions.md`) updated.
 - Applies to both builds (shared state machine). On the 4.3 (1 packet a second) a 10 s pulse has about 10
   readings. **Not verified on hardware.** A pulse with very few readings (1 or 2) is judged on those, as before.
+
+## 2026-12-10: recharge end rule on the water ratio; max time 16 h (step 4 commit 3; nothing flashed)
+- User decisions: `RECHARGE_MAX_MS` 16 h (was 6 h; the 2026-12-03 runs were still drying after about 14 h hot).
+  One config value, so the 4.3 build gets it too; the 24 h TEST env still overrides it.
+- With a fresh ambient reading (the 8DI-8RO's ambient SHT40; new `SensorReading` ambient fields and
+  `ambientReady()`), each counted pulse end computes the water ratio: vapour pressure at the hot exhaust (To-Engine)
+  over the ambient's, the Magnus formula of `tools/recharge_moisture.py`. After `RECHARGE_MIN_HOT_MS` (2 h) at
+  temperature the hot phase ends when the ratio is `RECHARGE_END_RATIO` (1.25) or less, or it fell less than
+  `RECHARGE_PLATEAU_FALL` (5%) since `RECHARGE_PLATEAU_MS` (60 min) ago, for `RECHARGE_GOOD_CYCLES` (3) pulses in
+  a row. One ratio is kept every 5 min for that comparison. Cool down, safety samples (15%) and purge unchanged.
+- Without a fresh ambient reading the 15% rule decides, exactly as before (`Recharge sample ... good n/3` is still
+  printed every pulse). The 4.3 has no ambient sensor, so its behavior is unchanged except the 16 h max.
+- New serial lines: `Recharge ratio R exhaust E kPa ambient A kPa | low n/3 flat n/3 | fall F% in M min | H min hot`
+  every counted pulse, and `Recharge end: water ratio ...` when it ends the hot phase. The screen shows
+  `water ratio R` instead of `n/3 dry` while the ratio rule is in use.
+- Host simulation, 4 new scenarios (low ratio waits for the 2 h minimum then ends; ratio stuck at 2.0 ends as a
+  plateau at 2 h; a ratio falling 18% an hour is not a plateau and ends near 5.8 h; ambient lost after 20 min falls
+  back to the 15% rule) and the max-time scenario now checks 16 h. The first two fail with the ratio rule disabled.
+- **Not verified on hardware.** The numbers are starting points (user): tune them from the ratio lines.

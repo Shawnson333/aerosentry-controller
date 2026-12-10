@@ -11,6 +11,7 @@
 #include "system_clock.h"
 #include "run_state.h"
 #include "probe_care.h"
+#include <math.h>
 
 static float celsiusToFahrenheit(float celsius) {
     return celsius * 9.0f / 5.0f + 32.0f;
@@ -270,6 +271,14 @@ StateMachine::StateMachine()
     , _thermalLatched(false)
     , _purgeEpoch(0)
     , _rechargeGoodCycles(0)
+    , _ratioLowCycles(0)
+    , _ratioFlatCycles(0)
+    , _ratioValue()
+    , _ratioMs()
+    , _ratioHead(0)
+    , _ratioCount(0)
+    , _lastRatio(0.0f)
+    , _lastRatioValid(false)
     , _heaterCheckArmed(false)
     , _heaterCheckLowF(0.0f)
     , _heaterOnMs(0)
@@ -319,6 +328,7 @@ void StateMachine::begin() {
     _appliedHeater = false;
     _appliedFan = false;
     _rechargeGoodCycles = 0;
+    resetRechargeRatio();
     resetSaturation();
     _purgeEpoch = systemClockSavedPurge();
     _purgeSeen = _purgeEpoch != 0;
@@ -535,6 +545,7 @@ void StateMachine::enterMode(SystemMode newMode) {
     _phaseStartTime = _modeStartTime;
     _inGracePeriod = true;
     _rechargeGoodCycles = 0;
+    resetRechargeRatio();
     _stopMessage = nullptr;
     _lastLogTime = millis();
     resetSaturation();
@@ -859,7 +870,14 @@ void StateMachine::updateRecharge(bool sensorsOk) {
                           probeHeld ? " (probe still drying, not counted)"
                                     : (probeDriedWithin(Probe::TO_ENGINE, RECHARGE_PULSE_WAIT_MS * 2)
                                            ? " (dried probe)" : " (probe not dried)"));
-            if (_rechargeGoodCycles >= RECHARGE_GOOD_CYCLES) {
+            // End rule (2026-12-10): with a fresh ambient reading the water ratio decides;
+            // without one, today's RECHARGE_TARGET_RH rule (the 4.3 has no ambient sensor).
+            if (ambientReady()) {
+                if (toEngineSampleReady() && !probeHeld && rechargeRatioDone()) {
+                    setRechargePhase(RechargePhase::COOLDOWN);
+                    return;
+                }
+            } else if (_rechargeGoodCycles >= RECHARGE_GOOD_CYCLES) {
                 setRechargePhase(RechargePhase::COOLDOWN);
                 return;
             }
@@ -1034,6 +1052,81 @@ void StateMachine::updateRecharge(bool sensorsOk) {
     }
 }
 
+/* Water vapour pressure in kPa (Magnus, the formula of tools/recharge_moisture.py). */
+static float vapourKpa(float rh, float celsius) {
+    return rh / 100.0f * 0.61094f * expf(17.625f * celsius / (celsius + 243.04f));
+}
+
+void StateMachine::resetRechargeRatio() {
+    _ratioLowCycles = 0;
+    _ratioFlatCycles = 0;
+    _ratioHead = 0;
+    _ratioCount = 0;
+    _lastRatioValid = false;
+}
+
+/* Recharge end rule with the ambient sensor (user, 2026-12-10; numbers in config.h).
+   Called at a counted pulse end with a clean To-Engine sample and a fresh ambient
+   reading. A pulse without them counts neither way, like the RECHARGE_TARGET_RH rule.
+   True when the hot phase should end. */
+bool StateMachine::rechargeRatioDone() {
+    const float exhaust = vapourKpa(sensors.toEngineRH, sensors.toEngineTemp);
+    const float ambient = vapourKpa(sensors.ambientRH, sensors.ambientTemp);
+    if (!(ambient > 0.0f) || !(exhaust >= 0.0f)) {
+        Serial.printf("Recharge ratio not counted (exhaust %.3f kPa, ambient %.3f kPa)\n", exhaust, ambient);
+        return false;
+    }
+    const float ratio = exhaust / ambient;
+    const uint32_t now = millis();
+    _lastRatio = ratio;
+    _lastRatioValid = true;
+
+    // The kept ratio closest to RECHARGE_PLATEAU_MS ago (and at least that old).
+    bool haveOld = false;
+    float old = 0.0f;
+    uint32_t oldAge = 0;
+    for (uint8_t i = 0; i < _ratioCount; ++i) {
+        const uint32_t age = now - _ratioMs[i];
+        if (age >= RECHARGE_PLATEAU_MS && (!haveOld || age < oldAge)) {
+            haveOld = true;
+            old = _ratioValue[i];
+            oldAge = age;
+        }
+    }
+    const uint8_t newest = (uint8_t)((_ratioHead + RATIO_RING - 1) % RATIO_RING);
+    if (_ratioCount == 0 || now - _ratioMs[newest] >= RECHARGE_RATIO_KEEP_MS) {
+        _ratioValue[_ratioHead] = ratio;
+        _ratioMs[_ratioHead] = now;
+        _ratioHead = (uint8_t)((_ratioHead + 1) % RATIO_RING);
+        if (_ratioCount < RATIO_RING) _ratioCount++;
+    }
+
+    const bool low = ratio <= RECHARGE_END_RATIO;
+    const float fall = (haveOld && old > 0.0f) ? (old - ratio) / old : 0.0f;
+    const bool flat = haveOld && old > 0.0f && fall < RECHARGE_PLATEAU_FALL;
+    _ratioLowCycles = low ? (uint8_t)(_ratioLowCycles < 255 ? _ratioLowCycles + 1 : 255) : 0;
+    _ratioFlatCycles = flat ? (uint8_t)(_ratioFlatCycles < 255 ? _ratioFlatCycles + 1 : 255) : 0;
+    const uint32_t hotMin = (now - _chamberReachedMs) / 60000UL;
+    const bool minDone = now - _chamberReachedMs >= RECHARGE_MIN_HOT_MS;
+    char fallText[40];
+    if (haveOld) snprintf(fallText, sizeof(fallText), "%.1f%% in %lu min", fall * 100.0f, (unsigned long)(oldAge / 60000UL));
+    else snprintf(fallText, sizeof(fallText), "not yet");
+    Serial.printf("Recharge ratio %.2f exhaust %.3f kPa ambient %.3f kPa | low %u/%u flat %u/%u | fall %s | %lu min hot\n",
+                  ratio, exhaust, ambient, _ratioLowCycles, RECHARGE_GOOD_CYCLES, _ratioFlatCycles,
+                  RECHARGE_GOOD_CYCLES, fallText, (unsigned long)hotMin);
+    if (!minDone) return false;
+    if (_ratioLowCycles >= RECHARGE_GOOD_CYCLES) {
+        Serial.printf("Recharge end: water ratio %.2f at or below %.2f for %u pulses\n", ratio, RECHARGE_END_RATIO,
+                      RECHARGE_GOOD_CYCLES);
+        return true;
+    }
+    if (_ratioFlatCycles >= RECHARGE_GOOD_CYCLES) {
+        Serial.printf("Recharge end: water ratio %.2f stopped falling (%s)\n", ratio, fallText);
+        return true;
+    }
+    return false;
+}
+
 /* The recharge passed: seal the system and either resume the dryer cycle that asked for
    it or stop as complete. A time-limited recharge with a passed safety check is a pass. */
 void StateMachine::finishRecharge() {
@@ -1078,7 +1171,7 @@ void StateMachine::finishRecharge() {
         return;
     }
     if (_rechargeTimedOut) {
-        // A passed cool down safety check is a pass, even when the 6 h limit ended the
+        // A passed cool down safety check is a pass, even when the time limit ended the
         // hot phase (hot readings fall slowly; 15% at temperature can be out of reach).
         Serial.println(F("Recharge hit the time limit, cool down safety check passed - complete"));
         char detail[96];
@@ -1863,13 +1956,21 @@ const char* StateMachine::statusText() const {
                     }
                     return buf;
                 case RechargePhase::PULSE_ON:
-                    snprintf(buf, sizeof(buf), "Chamber pulse, %u/%u dry",
-                             _rechargeGoodCycles, RECHARGE_GOOD_CYCLES);
+                    if (_lastRatioValid && ambientReady()) {
+                        snprintf(buf, sizeof(buf), "Chamber pulse, water ratio %.2f", _lastRatio);
+                    } else {
+                        snprintf(buf, sizeof(buf), "Chamber pulse, %u/%u dry",
+                                 _rechargeGoodCycles, RECHARGE_GOOD_CYCLES);
+                    }
                     return buf;
                 case RechargePhase::PULSE_WAIT:
                     formatDuration(remain, sizeof(remain), phaseRemaining(RECHARGE_PULSE_WAIT_MS));
-                    snprintf(buf, sizeof(buf), "Pulse wait %s, %u/%u dry",
-                             remain, _rechargeGoodCycles, RECHARGE_GOOD_CYCLES);
+                    if (_lastRatioValid && ambientReady()) {
+                        snprintf(buf, sizeof(buf), "Pulse wait %s, water ratio %.2f", remain, _lastRatio);
+                    } else {
+                        snprintf(buf, sizeof(buf), "Pulse wait %s, %u/%u dry",
+                                 remain, _rechargeGoodCycles, RECHARGE_GOOD_CYCLES);
+                    }
                     return buf;
                 case RechargePhase::COOLDOWN:
                     formatDuration(remain, sizeof(remain), phaseRemaining(RECHARGE_COOLDOWN_MS));

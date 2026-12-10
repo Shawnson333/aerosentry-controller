@@ -64,7 +64,7 @@ Every mode also ends on a thermal trip (S11-S13) and, after the 30 s grace, a se
 | Sensor loss | `update()`, `updateRecharge()` | 30 s grace (`SENSOR_LOSS_GRACE_MS`). Dryers and purge hold, then stop. Recharge: pump off at once, then the failure cool down, entered once, advancing on time even with no sensors. |
 | Heater without a fresh chamber reading | `updateRecharge()` and `regulateHeater()` | Never newly enabled without a fresh (3 s) chamber sample. `regulateHeater()` may hold the PREVIOUS command for up to 6 s (`CHAMBER_RETRY_MS`) after the last valid sample. Off in every cool down and safety phase. |
 | Heat-up backstop | `RECHARGE_HEATUP_MAX_MS` | 1 h (previous agent's pick, not the user's). Now cools down before stopping (S14). |
-| Recharge max run | `RECHARGE_MAX_MS` | 6 h from first reaching target |
+| Recharge max run | `RECHARGE_MAX_MS` | 16 h from first reaching target (user, 2026-12-10; was 6 h) |
 | Cooldown before the safety check | `RECHARGE_COOLDOWN_MS`, `RECHARGE_FAILED_FAN_TEMP_F` | Ends at 120 F or after 2 h. Pump pulses only when the vent check can confirm them. |
 | Loop watchdog | `LOOP_WATCHDOG_ENABLED`, `enableLoopWDT()` in `setup()` | 5 s. A hang resets the chip; `setup()` turns every relay off before anything else; boot shows S18. |
 | Remote commands | `src/radio_link.cpp` | No remote Recharge. Starts only from the bridge MAC. Remote dryer starts never arm Auto Recharge. Stop from anyone. |

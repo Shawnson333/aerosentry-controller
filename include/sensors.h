@@ -32,6 +32,10 @@ struct SensorReading {
     bool toValid;
     bool fromValid;
     bool chamberValid;
+    float ambientRH;         // Ambient SHT40 (8DI-8RO, 2026-12-10); never valid on the 4.3, which has none
+    float ambientTemp;       // Celsius
+    uint32_t ambientTimestamp; // millis() when the last valid ambient sample arrived
+    bool ambientValid;
     bool valid;              // true after at least one packet has been received
 };
 
@@ -49,5 +53,7 @@ bool toEngineSampleReady();
 bool fromEngineSampleReady();
 // Vent pressure reading valid and no older than SAMPLE_MAX_AGE_MS.
 bool pressureReady();
+// Ambient reading valid and no older than SAMPLE_MAX_AGE_MS (only the recharge end rule uses it).
+bool ambientReady();
 
 #endif // SENSORS_H
