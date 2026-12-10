@@ -1086,3 +1086,29 @@ in 2 min and 104 F in 5 min; 175 F start rose 43 F in 2 min; 222 F start rose 17
   The template READMEs in `include/`, `lib/` and `test/` are deleted.
 - Left for the user: `nodes/heltec-sensor-test` (retired by the I2C plan; still builds), and the "SHT31s" comment at
   `include/config.h:216` (config.h comment edits were not allowed in this batch).
+
+## 2026-12-09: 8DI-8RO bring-up flashed, sensors read, SEN0343 water column (no loads, USB power)
+- Backup before flashing: `Documents\AeroSentry firmware backups\2026-12-09-8di8ro-before-bringup` (flash 0x0-0x400000,
+  verify_flash OK; the board reads at about 9 KB/s, so the full 16 MB was not read). Flashed bring-up abfc193, then
+  fc54245, to COM11 after checking USB serial E8:F6:0A:D7:15:A4. No relay command sent; relays read 0x00 throughout.
+- First boot after flashing hung in the sensor-bus main-side scan (no output at all). After adding the idle-level
+  print (abfc193) it booted fully three times; both lines idle high, mux at 0x70. Cause of the first hang unknown.
+- Scan: ch0/1/2 SHT40 at 0x44 (serials 1223353A To-Engine, 0D303B81 From-Engine, 0EA06BD3 ambient), ch3 SEN0343 at
+  0x00, ch4 ADS1115 at 0x48. All read sensibly at about 61-63 F.
+- Chamber NTC: the Adafruit ADS1115 is wired A- (AGND) - NTC - A0 - 10k - A+ (AVDD), NTC on the low side. User chose to
+  keep it; the formula was flipped (fc54245). A1 jumpered to A+. Reads 61.3-61.9 F against the SHT40s' 60.8-63.0 F.
+  On USB power the rail read 3.33 V, once 3.40 V; the ratio cancels most of it (0.6 F step).
+- RTC: B05 (oscillator stopped) at boot although a new rechargeable battery is fitted; set at 23:46. Power-cycle
+  check pending.
+- SEN0343 protocol checked against DFRobot_LWLP (GitHub): same address 0x00, command AA 00 80, 30 ms, 7 bytes,
+  14-bit pressure. Their scale is +/-600 Pa (raw/16384*1200-600) against the datasheet's +/-500; their begin() takes a
+  5-sample filtered zero and subtracts it. Bring-up still uses the datasheet scale.
+- Water column (captures `2026-12-09-sen0343-water*.txt`, depths by hand, tube blown clear between dunks), in
+  bring-up (datasheet) Pa: 2.5 cm about 75-83, 5 cm about 165-178, 10 cm about 310-313. Linear through zero, about
+  31.7 bring-up Pa per cm of water against 98.1 Pa per cm physical: the sensor reads about 3.1x low on the datasheet
+  scale (2.6x on DFRobot's). If the water column is right, full scale is about +/-1,550 Pa (about 16 cm of water).
+  First run (tube on the other port) gave the same size with the sign reversed; the ports are unlabelled.
+- A drop left in the tube end shifted the zero by about -20 bring-up Pa for a minute or more (the pump-off reference
+  covers this in the vent check, as with the HX711).
+- Unverified: the 3.1x factor (hand depths, about +/-10% between dunks), which physical port is high, and the vent
+  thresholds (need pump pulses on the real vent, with AC power, when the user says so).
