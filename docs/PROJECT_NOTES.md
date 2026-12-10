@@ -1179,3 +1179,28 @@ in 2 min and 104 F in 5 min; 175 F start rose 43 F in 2 min; 222 F start rose 17
   COM4 (94:A9:90:DF:BB:54), after verified backups (Documents\AeroSentry firmware backups\2026-12-10-before-link-test).
   The 4.3 no longer runs the controller (the 24 h TEST build is in that backup). Bring-up boot checked; the link
   test itself not started.
+
+## 2026-12-10: RS485 link bench test passed (step 3; no loads, no AC, nothing flashed)
+- Boards checked by USB serial: COM11 E8:F6:0A:D7:15:A4 (bring-up 2ab68d6 with the link responder), COM4
+  94:A9:90:DF:BB:54 (panel-43 18cd4a5). Captures `captures/2026-12-10-linktest-com11.txt` (bring-up_session, no
+  commands) and `captures/2026-12-10-linktest-com4.txt` (stamped), 10:24:40-10:39:40. Bench length, terminations
+  off, PE not on the pair, both boards on USB from the same PC.
+- Link already UP when the capture started. Over 15 min: 6,288 requests counted on the 8DI-8RO, 6,281 good replies
+  on the panel, **0 bad frames on either side**, about 5 requests a second (the 200 ms poll). Relays 0x00 in all
+  450 status lines, no bring-up fault codes.
+- Screen (user): "LINK TEST: 8DI-8RO bring-up, no control" and real To/From RH. Clock edits on Admin: 4 ADMIN
+  commands, all refused, the clock snapped back (the responder refuses every ADMIN). Purge: `Link: START id 59929
+  refused` and "Link test: the bring-up does not control anything." on the screen.
+- A wire pulled for about 5 s (user): panel DOWN at 10:38:03 ("No link to the controller"), UP at 10:38:16. The
+  8DI-8RO showed "(no panel)" only 10:38:02-10:38:07 and counted requests again from about 10:38:07, while the panel
+  counted no frame at all, good or bad, until 10:38:16 (the counters are in the frame reader, before any seq check).
+  Not explained: the reconnect time is not known to the second. If A was still open at 10:38:07, the 8DI-8RO decoded
+  the panel's requests on B alone (probably against the shared USB ground) while the panel could not decode the
+  replies: a half-connected pair can be one-way (STOP still arrives; the controller sees a live panel).
+- The 8DI-8RO's RTC ran a steady 3.9-4.2 s behind the PC for the whole capture (it matched to the second on 12-09).
+  Cause unknown; compare again before trusting it.
+- Not checked: long cable, termination, the ground reference between the isolated and non-isolated sides.
+- Step 4 plan agreed with changes (docs/CONTROLLER_8DI8RO_PLAN.md): S23 relay driver fault, median vent judging,
+  first-AC-test vent thresholds, recharge end rule (min 2 h, ratio 1.25 x 3, plateau 5%/60 min) with
+  `RECHARGE_MAX_MS` 16 h, RO6 reset, probe drying ported (my first draft left it out by mistake), new STATUS
+  fields now.
