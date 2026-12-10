@@ -1,172 +1,33 @@
 /* ========================================================================
-   SENSORS — ESP-NOW receiver (Waveshare side)
-   Accepts the shared SensorPacket from the Heltec V4.3 sensor node on a fixed channel.
-   A packet with all validity flags clear still counts as a live radio.
+   SENSORS — the Heltec V4.3 sensor node's SensorPacket (Waveshare 4.3 build)
+   The radio and its callback are in src/espnow_rx.cpp (shared with the
+   8DI-8RO); the readiness rules are in src/sensor_ready.cpp. A packet with
+   all validity flags clear still counts as a live radio.
    ======================================================================== */
 
 #include "sensors.h"
 #include "config.h"
-#include "link_beacon.h"
-#include "link_packet.h"
-#include "radio_link.h"
-#include <WiFi.h>
-#include <esp_now.h>
-#include <esp_wifi.h>
-#include <string.h>
+#include "espnow_rx.h"
 
 SensorReading sensors = {};
 
-static portMUX_TYPE sensorMux = portMUX_INITIALIZER_UNLOCKED;
-static SensorPacket latestPacket = {};
-static volatile bool packetReady = false;
-static LinkBeacon latestBeacon = {};
-static uint8_t beaconMac[6] = {};
-static volatile bool beaconReady = false;
-static bool radioReady = false;
 static bool haveSequence = false;
 static uint32_t lastSequence = 0;
-
-static bool ageOk(uint32_t maxAgeMs) {
-    if (!sensors.valid || sensors.timestamp == 0) return false;
-    return (millis() - sensors.timestamp) <= maxAgeMs;
-}
-
-/* A reading is ready when a VALID sample of it arrived within
-   SAMPLE_MAX_AGE_MS (2026-11-24). It used to also need the latest packet's
-   flag, so one bad read (an SHT40 CRC error, an HX711 not ready) made the
-   sensor "missing" at once and cut recharge pulses short; the host
-   simulation showed a sensor that failed one read in five stalled a
-   recharge forever. With no valid sample for SAMPLE_MAX_AGE_MS the reading
-   still counts as missing, so this still fails closed. The chamber keeps
-   the stricter rule below because it gates the heater. */
-static bool sampleFresh(uint32_t timestamp) {
-    return sensorPacketFresh() && timestamp != 0 &&
-           (millis() - timestamp) <= SAMPLE_MAX_AGE_MS;
-}
-
-bool sensorPacketFresh() {
-    return ageOk(SENSOR_STALE_MS);
-}
-
-bool toEngineReady() {
-    return sampleFresh(sensors.toTimestamp);
-}
-
-bool fromEngineReady() {
-    return sampleFresh(sensors.fromTimestamp);
-}
-
-bool chamberReady() {
-    if (!sensorPacketFresh() || !sensors.chamberValid || sensors.chamberTimestamp == 0) {
-        return false;
-    }
-    return (millis() - sensors.chamberTimestamp) <= SAMPLE_MAX_AGE_MS;
-}
-
-bool chamberRetryPending() {
-    if (chamberReady() || sensors.chamberTimestamp == 0) return false;
-    // This also catches radio loss once the last valid chamber sample ages out.
-    return (millis() - sensors.chamberTimestamp) <= CHAMBER_RETRY_MS;
-}
-
-bool toEngineSampleReady() {
-    return toEngineReady() && ageOk(SAMPLE_MAX_AGE_MS);
-}
-
-bool fromEngineSampleReady() {
-    return fromEngineReady() && ageOk(SAMPLE_MAX_AGE_MS);
-}
-
-bool pressureReady() {
-    return sampleFresh(sensors.pressureTimestamp);
-}
-
-bool ambientReady() {
-    return sensors.ambientValid && sampleFresh(sensors.ambientTimestamp);
-}
 
 static float fromCenti(int16_t value) {
     return value / 100.0f;
 }
 
-static void onEspNowReceive(const uint8_t *mac, const uint8_t *data, int len) {
-    if (data == nullptr) return;
-
-    /* Hear test only. A beacon must not update sensor state or start a cycle. */
-    if (len == (int)sizeof(LinkBeacon)) {
-        LinkBeacon incoming;
-        memcpy(&incoming, data, sizeof(incoming));
-        if (incoming.magic == AEROSENTRY_BEACON_MAGIC && incoming.kind == AEROSENTRY_BEACON_KIND) {
-            portENTER_CRITICAL(&sensorMux);
-            latestBeacon = incoming;
-            if (mac != nullptr) memcpy(beaconMac, mac, sizeof(beaconMac));
-            beaconReady = true;
-            portEXIT_CRITICAL(&sensorMux);
-            radioLinkNotePeer(mac);
-            return;
-        }
-    }
-
-    if (len >= 2 && data[0] == AEROSENTRY_LINK_MAGIC) {
-        radioLinkAccept(mac, data, len);
-        return;
-    }
-
-    if (len != (int)sizeof(SensorPacket)) return;
-
-    SensorPacket incoming;
-    memcpy(&incoming, data, sizeof(incoming));
-    if (incoming.version != AEROSENTRY_PACKET_VERSION) return;
-
-    portENTER_CRITICAL(&sensorMux);
-    latestPacket = incoming;
-    packetReady = true;
-    portEXIT_CRITICAL(&sensorMux);
-}
-
 bool sensorsBegin() {
     sensors = {};
-    WiFi.mode(WIFI_STA);
-    WiFi.disconnect();
-    esp_wifi_set_ps(WIFI_PS_NONE);
-    if (esp_wifi_set_channel(AEROSENTRY_ESPNOW_CHANNEL, WIFI_SECOND_CHAN_NONE) != ESP_OK) {
-        Serial.println(F("ESP-NOW channel set failed"));
-        return false;
-    }
-    if (esp_now_init() != ESP_OK) {
-        Serial.println(F("ESP-NOW init failed"));
-        return false;
-    }
-    if (esp_now_register_recv_cb(onEspNowReceive) != ESP_OK) {
-        Serial.println(F("ESP-NOW receive callback failed"));
-        return false;
-    }
-    radioReady = true;
-    Serial.printf("ESP-NOW listening on channel %d\n", AEROSENTRY_ESPNOW_CHANNEL);
-    return true;
+    return espnowBegin(true);
 }
 
 bool sensorsUpdate() {
-    if (radioReady && beaconReady) {
-        LinkBeacon beacon;
-        uint8_t mac[6] = {};
-        portENTER_CRITICAL(&sensorMux);
-        beacon = latestBeacon;
-        memcpy(mac, beaconMac, sizeof(mac));
-        beaconReady = false;
-        portEXIT_CRITICAL(&sensorMux);
-        Serial.printf("Heltec beacon seq %lu from %02X:%02X:%02X:%02X:%02X:%02X\n",
-                      (unsigned long)beacon.sequence,
-                      mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
-    }
-
-    if (!radioReady || !packetReady) return false;
+    espnowService();
 
     SensorPacket packet;
-    portENTER_CRITICAL(&sensorMux);
-    packet = latestPacket;
-    packetReady = false;
-    portEXIT_CRITICAL(&sensorMux);
+    if (!espnowTakeSensorPacket(packet)) return false;
 
     // The sensor node sends each packet twice (SEND_REPEAT_COUNT). Keep the
     // first copy so timestamps, logs and gap analysis see one packet per

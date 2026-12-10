@@ -22,6 +22,8 @@ ROOT = Path(__file__).resolve().parents[1]
 SOURCES = [
     "src/statemachine.cpp",
     "src/sensors.cpp",
+    "src/espnow_rx.cpp",
+    "src/sensor_ready.cpp",
     "src/relay.cpp",
     "src/radio_link.cpp",
     "src/logging.cpp",
