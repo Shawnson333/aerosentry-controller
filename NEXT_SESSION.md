@@ -1,29 +1,35 @@
-# Where we left off (2026-12-04)
+# Where we left off (2026-12-10)
 
 Current state only. Rules live in `.github/copilot-instructions.md` and `.github/instructions/`.
-Branch `v1-beta` on GitHub (main is older; not touched). Read this, then the 2026-12-03 and 2026-12-04 entries at the
-end of `docs/PROJECT_NOTES.md`, then the 2026-12-04 sections at the end of `docs/HARDWARE_MIGRATION_NOTES.md`.
+Branch `v1-beta` (main is older; not touched). Commits since 2026-12-09 are LOCAL, not pushed (push only when the user
+asks). Read this, then the 2026-12-09 and 2026-12-10 entries at the end of `docs/PROJECT_NOTES.md`,
+`docs/RS485_PANEL_LINK.md`, and the 2026-12-04 / 2026-12-10 sections of `docs/HARDWARE_MIGRATION_NOTES.md`.
 
-## Now: 8DI-8RO hardware changeover (recharge testing paused by the user)
-- The user is wiring the I2C sensor bus to the Waveshare ESP32-S3-ETH-8DI-8RO (COM11, MAC E8:F6:0A:D7:15:A4).
-  A few parts are still in the mail (a day or two).
-- Wiring (agreed): sensor bus SDA GPIO 1 (header 23), SCL GPIO 2 (header 25), mux RESET GPIO 21 (header 22).
-  GPIO 47/48 stay with the SD card (logging later). Free: 3, 43, 44. Header pin numbers are from Waveshare's image.
-- Mux: "I2C Expansion Board" TCA9548A, VCC from 3V3, A0-A2 switches to GND (0x70), RESET has its own 10k.
-  Channels: J1 ch0 To-Engine SHT40, J2 ch1 From-Engine SHT40, J3 ch2 ambient (SHT40, all humidity sensors are SHT40;
-  mount away from the unit's heat), J4 ch3 DFRobot SEN0343 alone (address 0x00), J5 ch4 ADS1115 (0x48).
-- No pull-ups on the mux channels (user: keep it simple; the probes likely carry them). If a channel is unreliable,
-  first fix is 10k SDA/SCL to 3V3 on that channel.
-- ADS1115 (Adafruit, as built 2026-12-09): A- (AGND) - NTC - A0 - 10k - A+ (AVDD); NTC on the low side, A1 to A+. SEN0343 on 3V3, high port (the one closer to its connector) to the tee, sensor above the tee.
-  Flyback diodes across the pump and valve coils (pump switching is the suspect for the pressure spikes).
-- Bring-up firmware for this plan: `bringup/8di8ro` (bf67fd2). Builds; NOT flashed (the board still runs the
-  12-03 bring-up). Commands: scan, serials, press [s] (pressure stream ~10/s for the water-column calibration),
-  muxreset, p N, sweep, off, time, settime, banner. Codes B01-B17 (B08 retired; B10 = sensor bus did not start).
-  Unverified: SEN0343 protocol (datasheet only, not checked against DFRobot's library; ESP32 addressing 0x00),
-  header pins.
-- Next steps with the user: flash the bring-up when told (check the USB serial number first), scan, read every sensor,
-  water-column calibration of the SEN0343 (5 cm and 10 cm of water = about 490 and 980 Pa), then port the controller
-  firmware to the 8DI-8RO.
+## Now: 8DI-8RO changeover, RS485 panel link
+- User decisions (2026-12-10): the 4.3 stays as the screen, over RS485 (no headless control: sensors may be checked
+  over serial, but no control until the display is in). A lost panel is event E01, not a stop. The panel's 12 V runs
+  through RO6 on its NC contact (reset after 30 s, not built yet). E-stop kills all power in hardware (no input).
+- Relay map (user, 2026-12-10): RO1 pump, RO2 heater, RO3 fan, RO4 To-Engine valve, RO5 From-Engine valve,
+  RO6 panel power (NC), RO7 AUX engine heater, RO8 AUX accessory.
+- Built, host-tested, NOT on hardware: panel API (`include/panel_api.h`, `src/panel_direct.cpp`), link frames
+  (`common/panel_link.h`), controller-side server (`src/panel_server.cpp`), panel client (`src/panel_client.cpp`),
+  panel build env `panel-43` (`src/panel_main.cpp`), link-test responder in `bringup/8di8ro`.
+- Next with the user: the link bench test (step 3 in docs/RS485_PANEL_LINK.md). Back up both boards first (the 4.3
+  loses its controller firmware when panel-43 goes on), flash the bring-up to COM11 and panel-43 to COM4, capture
+  both logs. If the link stays DOWN, swap A and B first. Then step 4: the controller build on the 8DI-8RO.
+- Open: GPIO 21 may be the TF card CS (community template): mux RESET vs SD logging later. SEN0343 reads about 3.1x
+  low against the water column (PROJECT_NOTES 2026-12-09); vent thresholds wait for pump pulses on the first AC test.
+
+## Boards and wiring (as built)
+- 8DI-8RO: COM11, USB serial E8:F6:0A:D7:15:A4, runs the bring-up (fc54245 + later bring-up commits once
+  reflashed). Backup before the first bring-up flash: Documents\AeroSentry firmware backups\2026-12-09-8di8ro-before-bringup.
+- Sensor bus SDA GPIO 1 (header 23), SCL GPIO 2 (header 25), mux RESET GPIO 21 (header 22). Mux TCA9548A at 0x70
+  (address pads A0-A2 bridged to L). Channels: ch0 To-Engine SHT40, ch1 From-Engine SHT40, ch2 ambient SHT40,
+  ch3 SEN0343 (0x00, alone), ch4 ADS1115 (0x48). All read on 2026-12-09.
+- ADS1115 (Adafruit): A- (AGND) - NTC - A0 - 10k - A+ (AVDD); NTC on the low side, A1 jumpered to A+.
+  SEN0343: high port = the one closer to its connector, to the tee.
+- RTC battery holds time through a power cut (2026-12-09).
+- RS485: 8DI-8RO A+/B- to the 4.3's A/B; PE not on the pair; terminations off.
 
 ## Recharge findings to carry into the port (details in PROJECT_NOTES 2026-12-03)
 - Run 1 ended S09: the inlet end cap pushed off (PPA-CF caps loose when hot). User will redesign with a tie rod
@@ -38,8 +44,10 @@ end of `docs/PROJECT_NOTES.md`, then the 2026-12-04 sections at the end of `docs
   new hardware.
 - Old vent sensor scale (water dip, depths unconfirmed): about 700-1,300 counts per Pa, so normal vent pulses were
   about 35-115 Pa, inside the SEN0343's +/-500 Pa. A blocked vent goes far above 500 Pa (no rating published).
+  Update 2026-12-09: the water column says the SEN0343 reads about 3.1x low, so its real range may be about
+  +/-1,550 Pa (unverified; hand-measured depths).
 
-## Boards and firmware
+## Other boards
 - Controller (Waveshare 4.3, COM4, 94:A9:90:DF:BB:54) still runs the **24 h TEST build**
   (env waveshare-esp32-s3-touch-lcd-43-24h). Flash the normal env before any real use. Desiccant lock is set.
 - Sensor node F8:5B:1B:BF:3F:EC unchanged. Bridge Heltec 10:BD:A3:5A:7C:94 was unplugged for USB room.

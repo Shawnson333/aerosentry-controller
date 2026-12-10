@@ -1150,3 +1150,28 @@ in 2 min and 104 F in 5 min; 175 F start rose 43 F in 2 min; 222 F start rose 17
   resent until seen, diag interval, E01 once and the cool down carries on, link back). Two deliberate breaks
   (apply-once removed; STOP gated on version) were caught by the scenarios. Tools tests OK; both 4.3 envs and the
   bring-up build.
+
+## 2026-12-10: RS485 panel link, step 3: panel client, panel build, link-test responder (nothing flashed)
+- Pins checked against code: the 4.3B's own demo (waveshareteam/ESP32-S3-Touch-LCD-4.3B, 02_RS485_Test) uses
+  Serial1, RX 43, TX 44, no direction pin. The 8DI-8RO: TX 17, RX 18, no direction pin (Waveshare wiki and the
+  rh1rich ESPHome template). Automatic direction on both is inferred from "no direction pin", not measured.
+- The same ESPHome template lists GPIO 21 as the TF card CS (and header pin 22). The mux RESET uses GPIO 21, so SD
+  logging and the mux reset cannot share it later. Unverified (community file); decide when SD logging comes.
+- Server: remembers the last `PANEL_CMD_HISTORY` (8) applied command ids with their results. Remembering only the
+  last id let START (reply lost), STOP, START resent restart the cycle after the stop; a scenario covers it.
+- `src/panel_client.cpp` (PanelClient): the panel API over the link. One request every `PANEL_POLL_MS`; STOP goes
+  first, is resent until confirmed, and cancels a waiting START; other commands queue and time out after
+  `PANEL_CMD_TIMEOUT_MS`. No STATUS for `PANEL_LINK_LOST_MS`: status text "No link to the controller", values
+  invalid, starts refused at once; mode and running stay as last reported so the STOP button stays. Settings show
+  at once and the echo takes over once confirmed. The clock editor keeps a local copy and sends each press; fast
+  presses on one field are merged so none is lost.
+- New env `panel-43` (`src/panel_main.cpp`): the screens plus the client on Serial1 (4 kB RX buffer), loop watchdog
+  on, no state machine, relays, sensors or ESP-NOW (1.42 MB). The Admin relay test page says it is not in the panel
+  build yet. The single-board envs leave the panel files out (`build_src_filter`).
+- Bring-up: link-test responder on Serial1 (TX 17, RX 18). Answers with real To/From RH, the chip temperature and
+  the RTC time; accepts STOP (nothing to stop), refuses every other command, logs each command, counts requests
+  and bad frames on the status line. Answers only the newest waiting request.
+- Checked: host sim with three client scenarios (commands, START with a lost reply then STOP, cable cut); three
+  deliberate breaks (history of one id, no "no link" override, no clock merge) were caught. Builds below.
+- Not checked: anything on hardware. The link bench test (backup both boards, flash bring-up to COM11 and panel-43
+  to COM4, capture both logs) waits for the user.

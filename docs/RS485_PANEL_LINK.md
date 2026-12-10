@@ -14,8 +14,8 @@ Status: design for the user's OK. Nothing built, nothing flashed. Items marked *
 ## 2. Wiring and serial settings
 | | 8DI-8RO | 4.3 Type B |
 |---|---|---|
-| UART pins | TX GPIO 17, RX GPIO 18 [unverified] | GPIO 43 / 44 (wiki: 43 = RS485_RXD, 44 = RS485_TXD) [unverified which is the ESP's RX] |
-| Direction | none listed, assumed automatic [unverified] | automatic (wiki) |
+| UART pins | TX GPIO 17, RX GPIO 18 (wiki + community ESPHome template) | Serial1 RX GPIO 43, TX GPIO 44 (Waveshare's 02_RS485_Test demo) |
+| Direction | no direction pin in any code, so automatic [inferred, not measured] | automatic (wiki; the demo sets no RTS) |
 | Termination | 120R by jumper, default assumed off | switch, default off |
 | Isolation | isolated | not stated |
 - A to A+, B to B-, twisted pair, PE not on the pair. Termination off at bench length.
@@ -104,7 +104,7 @@ Sizes (built): STATUS 205 bytes, EVENT 362, DIAG 709 (max payload 768). One STAT
 1. Panel API refactor in the current firmware (no behavior change). Check: host sim, both current builds.
 2. `panel_link` frames + host tests: good frame, bad CRC, split / joined frames, boot-text noise, version mismatch,
    command id resent once applied once, STOP accepted on version mismatch, event repeated until seen.
-3. Link bench test (no loads, no control): a panel build talking to a link-test responder in `bringup/8di8ro` that
+3. (Code built 2026-12-10: `src/panel_client.cpp`, env `panel-43`, responder in the bring-up.) Link bench test (no loads, no control): a panel build talking to a link-test responder in `bringup/8di8ro` that
    sends fake status and prints received commands. Proves pins, direction, termination, error rate. Flash only
    when told.
 4. Controller build on the 8DI-8RO (relay driver, RTC, I2C sensors, median vent judge, recharge end rule), with host
