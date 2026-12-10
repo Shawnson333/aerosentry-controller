@@ -1,0 +1,290 @@
+/* Controller side of the RS485 panel link. See include/panel_server.h and
+   docs/RS485_PANEL_LINK.md. Every request is acted on through the panel API
+   (src/panel_direct.cpp), so the panel gets exactly what the touch screen got
+   when both ran on one chip. */
+
+#include "panel_server.h"
+#include "panel_api.h"
+#include "panel_link.h"
+#include "config.h"
+#include <Arduino.h>
+#include <math.h>
+
+static PanelWriteFn writeOut = nullptr;
+static PanelLinkReader reader;
+
+// The last command: applied once, its result repeated in every STATUS.
+static uint16_t lastCmdId = 0;
+static uint8_t lastResult = PANEL_RESULT_NONE;
+static char lastReason[80] = "";
+
+// Stop messages: kept and resent until the panel reports it has shown them.
+static uint16_t eventId = 0;
+static char eventText[360] = "";
+static uint16_t panelSeenEvent = 0;
+
+static uint32_t lastRequestMs = 0;
+static bool linkLost = false;
+static uint32_t lastDiagMs = 0;
+static uint32_t badPayloads = 0;
+
+static void startResult(bool accepted, const char* reason) {
+    lastResult = accepted ? PANEL_RESULT_ACCEPTED : PANEL_RESULT_REFUSED;
+    panelLinkCopyText(lastReason, sizeof(lastReason), accepted ? "" : reason);
+}
+
+static void setResult(uint16_t cmdId, bool accepted, const char* reason) {
+    lastCmdId = cmdId;
+    startResult(accepted, reason);
+}
+
+static void send(uint8_t type, uint16_t seq, const void* payload, uint16_t length) {
+    static uint8_t wire[PANEL_LINK_MAX_WIRE];
+    const size_t n = panelLinkEncode(PANEL_LINK_VERSION, type, seq, payload, length, wire, sizeof(wire));
+    if (n > 0 && writeOut != nullptr) writeOut(wire, n);
+}
+
+static int16_t centi(bool ok, float value) { return ok ? (int16_t)lroundf(value * 100.0f) : (int16_t)-1; }
+
+static void sendStatus(uint16_t seq, bool versionBad) {
+    panelUpdate();
+    const PanelStatus& st = panelStatus();
+    PanelStatusMsg m = {};
+    uint16_t f = 0;
+    if (st.running) f |= PANEL_ST_RUNNING;
+    if (st.pumpOn) f |= PANEL_ST_PUMP;
+    if (st.heaterOn) f |= PANEL_ST_HEATER;
+    if (st.fanOn) f |= PANEL_ST_FAN;
+    if (st.valveOpen) f |= PANEL_ST_VALVE;
+    if (st.beadsWet) f |= PANEL_ST_BEADS_WET;
+    if (st.purgeRecent) f |= PANEL_ST_PURGE_RECENT;
+    if (st.toShownOk) f |= PANEL_ST_TO_OK;
+    if (st.fromShownOk) f |= PANEL_ST_FROM_OK;
+    if (st.chipC == st.chipC) f |= PANEL_ST_CHIP_OK;
+    if (st.config.allowAutoRecharge) f |= PANEL_ST_AUTO_RECHARGE;
+    if (versionBad) f |= PANEL_ST_VERSION_BAD;
+    m.flags = f;
+    m.mode = (uint8_t)st.mode;
+    m.onMinutes = st.config.dryerOnMinutes;
+    m.offHours = (uint8_t)st.config.dryerOffHours;
+    m.targetRH = st.config.dryerTargetRH;
+    m.toRhCenti = centi(st.toShownOk, st.toShownRH);
+    m.fromRhCenti = centi(st.fromShownOk, st.fromShownRH);
+    m.chipCTimes10 = (st.chipC == st.chipC) ? (int16_t)lroundf(st.chipC * 10.0f) : (int16_t)-1;
+    m.epoch = (uint32_t)systemClockEpoch();
+    m.lastCmdId = lastCmdId;
+    m.lastResult = lastResult;
+    m.eventId = eventId;
+    panelLinkCopyText(m.clockText, sizeof(m.clockText), st.clockText);
+    panelLinkCopyText(m.statusText, sizeof(m.statusText), st.statusText);
+    panelLinkCopyText(m.lastReason, sizeof(m.lastReason), lastReason);
+    send(PANEL_STATUS, seq, &m, sizeof(m));
+}
+
+static void sendDiag(uint16_t seq) {
+    static PanelDiag d;
+    static PanelDiagMsg m;
+    panelDiag(d);
+    panelLinkCopyText(m.toProbe, sizeof(m.toProbe), d.toProbe);
+    panelLinkCopyText(m.fromProbe, sizeof(m.fromProbe), d.fromProbe);
+    panelLinkCopyText(m.chamber, sizeof(m.chamber), d.chamber);
+    panelLinkCopyText(m.chip, sizeof(m.chip), d.chip);
+    panelLinkCopyText(m.relays, sizeof(m.relays), d.relays);
+    panelLinkCopyText(m.pressure, sizeof(m.pressure), d.pressure);
+    panelLinkCopyText(m.pressureRef, sizeof(m.pressureRef), d.pressureRef);
+    m.goodPulses = d.goodPulses;
+    m.badPulses = d.badPulses;
+    panelLinkCopyText(m.purge, sizeof(m.purge), d.purge);
+    panelLinkCopyText(m.stops, sizeof(m.stops), d.stops);
+    m.beadsWet = d.beadsWet ? 1 : 0;
+    panelLinkCopyText(m.firmware, sizeof(m.firmware), d.firmware);
+    m.loopMaxMs = d.loopMaxMs;
+    send(PANEL_DIAG, seq, &m, sizeof(m));
+}
+
+static void takeStopMessage() {
+    const char* m = panelTakeStopMessage();
+    if (m == nullptr) return;
+    eventId = (uint16_t)(eventId + 1);
+    if (eventId == 0) eventId = 1;  // 0 means "none yet"
+    panelLinkCopyText(eventText, sizeof(eventText), m);
+}
+
+static Command startCommand(uint8_t code) {
+    switch (code) {
+        case PANEL_START_PURGE: return Command::START_PURGE;
+        case PANEL_START_DRYER_MANUAL: return Command::START_DRYER_MANUAL;
+        case PANEL_START_DRYER_AUTO: return Command::START_DRYER_AUTO;
+        case PANEL_START_RECHARGE: return Command::START_RECHARGE;
+        default: return Command::NONE;
+    }
+}
+
+template <typename T>
+static bool payloadAs(const PanelFrame& f, T& out) {
+    if (f.length != sizeof(T)) {
+        badPayloads++;
+        return false;
+    }
+    memcpy(&out, f.payload, sizeof(T));
+    return true;
+}
+
+static void handleAdmin(const PanelAdminMsg& a) {
+    switch (a.action) {
+        case PANEL_ADMIN_END_CYCLE:
+            panelEndCycle();
+            setResult(a.cmdId, true, nullptr);
+            break;
+        case PANEL_ADMIN_CLEAR_LOCK: {
+            const bool ok = panelClearLock();
+            setResult(a.cmdId, ok, "A cycle is running.");
+            break;
+        }
+        case PANEL_ADMIN_DRY_PROBE:
+            panelDryProbe(a.arg == 1 ? PanelProbe::FROM_ENGINE : PanelProbe::TO_ENGINE);
+            setResult(a.cmdId, true, nullptr);
+            break;
+        case PANEL_ADMIN_CLOCK_ADJUST: {
+            const int field = a.arg & 0xFF;
+            const int delta = (int8_t)((a.arg >> 8) & 0xFF);
+            if (field > (int)ClockField::DAY) {
+                setResult(a.cmdId, false, "Unknown clock field.");
+                break;
+            }
+            panelClockAdjust((ClockField)field, delta);
+            setResult(a.cmdId, true, nullptr);
+            break;
+        }
+        case PANEL_ADMIN_CLOCK_COMMIT:
+            panelClockCommit();
+            setResult(a.cmdId, true, nullptr);
+            break;
+        default:
+            setResult(a.cmdId, false, "Unknown admin action.");
+            break;
+    }
+}
+
+static void handleRequest(const PanelFrame& f) {
+    lastRequestMs = millis();
+    if (linkLost) {
+        linkLost = false;
+        Serial.println(F("Panel link back"));
+    }
+    const bool versionBad = f.version != PANEL_LINK_VERSION;
+    bool wantDiag = false;
+
+    if (f.type == PANEL_STOP) {
+        // Acted on whatever the version: STOP must always work.
+        PanelStopMsg s;
+        if (f.length >= sizeof(s)) {
+            memcpy(&s, f.payload, sizeof(s));
+            if (s.cmdId != lastCmdId) {
+                Serial.println(F("Panel: STOP"));
+                panelStop();
+                setResult(s.cmdId, true, nullptr);
+            }
+        } else {
+            badPayloads++;
+        }
+    } else if (!versionBad) {
+        switch (f.type) {
+            case PANEL_POLL: {
+                PanelPollMsg p;
+                if (payloadAs(f, p)) {
+                    panelSeenEvent = p.lastEventSeen;
+                    wantDiag = (p.flags & PANEL_POLL_WANT_DIAG) != 0;
+                }
+                break;
+            }
+            case PANEL_START: {
+                PanelStartMsg s;
+                if (!payloadAs(f, s) || s.cmdId == lastCmdId) break;
+                const Command cmd = startCommand(s.start);
+                lastCmdId = s.cmdId;
+                if (cmd == Command::NONE) {
+                    startResult(false, "Unknown command.");
+                } else {
+                    panelStart(cmd, startResult);
+                }
+                Serial.printf("Panel: start %u %s\n", (unsigned)s.start,
+                              lastResult == PANEL_RESULT_ACCEPTED ? "accepted" : "refused");
+                break;
+            }
+            case PANEL_SETTINGS: {
+                PanelSettingsMsg s;
+                if (!payloadAs(f, s) || s.cmdId == lastCmdId) break;
+                // Same limits as the setup screens.
+                ModeConfig c = panelStatus().config;
+                c.dryerOnMinutes = s.onMinutes < 1 ? 1 : (s.onMinutes > 5 ? 5 : s.onMinutes);
+                c.dryerOffHours = s.offHours < 1 ? 1 : (s.offHours > 3 ? 3 : s.offHours);
+                c.dryerTargetRH = s.targetRH < 15 ? 15 : (s.targetRH > 30 ? 30 : s.targetRH);
+                c.allowAutoRecharge = s.autoRecharge != 0;
+                panelSetConfig(c);
+                setResult(s.cmdId, true, nullptr);
+                break;
+            }
+            case PANEL_ADMIN: {
+                PanelAdminMsg a;
+                if (!payloadAs(f, a) || a.cmdId == lastCmdId) break;
+                handleAdmin(a);
+                break;
+            }
+            default:
+                badPayloads++;
+                break;
+        }
+    }
+
+    // One STATUS per request, then at most one more frame.
+    takeStopMessage();
+    sendStatus(f.seq, versionBad);
+    if (versionBad) return;
+    if (eventId != 0 && panelSeenEvent != eventId) {
+        PanelEventMsg e = {};
+        e.eventId = eventId;
+        panelLinkCopyText(e.text, sizeof(e.text), eventText);
+        send(PANEL_EVENT, f.seq, &e, sizeof(e));
+    } else if (wantDiag && millis() - lastDiagMs >= PANEL_DIAG_INTERVAL_MS) {
+        lastDiagMs = millis();
+        sendDiag(f.seq);
+    }
+}
+
+void panelServerBegin(PanelWriteFn write) {
+    writeOut = write;
+    reader.reset();
+    lastCmdId = 0;
+    lastResult = PANEL_RESULT_NONE;
+    lastReason[0] = '\0';
+    eventId = 0;
+    eventText[0] = '\0';
+    panelSeenEvent = 0;
+    lastDiagMs = 0;
+    badPayloads = 0;
+    lastRequestMs = millis();  // the panel gets PANEL_LOSS_MS from boot to show up
+    linkLost = false;
+}
+
+void panelServerFeed(const uint8_t* data, size_t length) {
+    for (size_t i = 0; i < length; ++i) {
+        if (!reader.feed(data[i])) continue;
+        const PanelFrame& f = reader.frame();
+        if (f.type < PANEL_STATUS) handleRequest(f);  // ignore anything a controller would send
+    }
+}
+
+void panelServerUpdate() {
+    takeStopMessage();
+    if (!linkLost && millis() - lastRequestMs >= PANEL_LOSS_MS) {
+        linkLost = true;
+        // Not a stop (user, 2026-12-10): the cycle carries on with every safety check.
+        Serial.printf("Event: E01 PANEL_LINK_LOST - Panel link lost (no request for %lu s)\n",
+                      (unsigned long)(PANEL_LOSS_MS / 1000UL));
+    }
+}
+
+bool panelServerLinkUp() { return !linkLost; }
+uint32_t panelServerGoodFrames() { return reader.goodFrames(); }
+uint32_t panelServerBadFrames() { return reader.badFrames() + badPayloads; }

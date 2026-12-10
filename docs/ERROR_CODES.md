@@ -45,3 +45,13 @@ was cooled first".
 
 Starts that are refused (missing sensor, thermal limit, relay test running, remote Recharge) are not stops.
 They show their reason at the moment of the request and have no code.
+
+# Event codes
+
+Events are logged faults that do **not** end a cycle (user, 2026-12-10). Serial line:
+`Event: E01 PANEL_LINK_LOST - ...`. Same rules as stop codes: never renumbered or reused, a new event takes the
+next free number.
+
+| Code | Name | When | What the controller does | What to check |
+|---|---|---|---|---|
+| E01 | PANEL_LINK_LOST | No valid request from the RS485 panel for `PANEL_LOSS_MS` (`src/panel_server.cpp`) | Logs once per loss and keeps running every cycle and safety check. Remote STOP through the bridge still works. `Panel link back` when requests return. Planned (not built yet): power-cycle the panel through RO6. | RS485 A/B wiring, the panel's 12 V, the panel itself. |

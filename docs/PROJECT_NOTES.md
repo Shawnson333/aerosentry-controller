@@ -1130,3 +1130,23 @@ in 2 min and 104 F in 5 min; 175 F start rose 43 F in 2 min; 222 F start rose 17
 - Design decisions recorded in `docs/RS485_PANEL_LINK.md` section 7: a lost panel is a logged event, not a stop; a
   panel power reset after 30 s (RO6 on its NC contact, relay map changed by the user 2026-12-10); the e-stop
   kills all power in hardware (no input, no new code).
+
+## 2026-12-10: RS485 panel link, step 2: frames and controller-side server (nothing flashed)
+- `common/panel_link.h` (header-only, so the bring-up can use it): 0x00-delimited COBS frames with version, type,
+  seq, length, payload and CRC-16/CCITT-FALSE; message layouts (POLL, STOP, START, SETTINGS, ADMIN; STATUS, EVENT,
+  DIAG).
+- `src/panel_server.cpp`: requests go through the panel API (`panel_direct.cpp`). Each command id is applied once
+  and its result (with the refusal reason) rides in every STATUS. STOP is acted on whatever the version; other
+  requests with a wrong version are not. A stop message is resent until the panel reports it seen. DIAG only
+  when asked, at most every `PANEL_DIAG_INTERVAL_MS`. Settings are clamped to the setup screens' limits.
+- New event code family in docs/ERROR_CODES.md: E01 PANEL_LINK_LOST, logged once per loss after `PANEL_LOSS_MS`
+  (30 s); the cycle carries on (user decision). The RO6 panel power reset is not built yet (needs the 8DI-8RO
+  relay driver).
+- Not yet: the panel-side client (the 4.3 build talking over Serial1), the UART wiring of the server into a
+  controller build, and anything on hardware.
+- Checked: host sim 903 checks 0 failures, with three new scenarios (frames: round trip, bad CRC, split, joined,
+  boot text, overlong garbage, oversize payload; commands: status per request, start applied once, refusal reason,
+  wrong version refused but STOP acted on, settings clamped, corrupted request ignored; events and loss: message
+  resent until seen, diag interval, E01 once and the cool down carries on, link back). Two deliberate breaks
+  (apply-once removed; STOP gated on version) were caught by the scenarios. Tools tests OK; both 4.3 envs and the
+  bring-up build.

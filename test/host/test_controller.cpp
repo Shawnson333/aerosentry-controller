@@ -34,6 +34,8 @@
 #include "clock_anchor.h"
 #include "sht_probe.h"
 #include "panel_api.h"
+#include "panel_link.h"
+#include "panel_server.h"
 
 extern std::vector<ProbeHeatRequest> hostHeatRequests;
 extern bool hostBeadsWet;
@@ -163,6 +165,7 @@ static void invariant(bool ok, const char* what) {
 
 static const char* onlyFilter = nullptr;  // run only scenarios whose title contains this
 static bool skipping = false;
+static bool hostPanelServerOn = false;  // only the panel link scenarios run the server
 
 static void step(Plant& p, uint32_t dt) {
     if (skipping) {  // a filtered-out scenario: let time pass, do nothing else
@@ -190,6 +193,7 @@ static void step(Plant& p, uint32_t dt) {
     relay.update();
     radioLinkUpdate();
     stateMachine.update();
+    if (hostPanelServerOn) panelServerUpdate();
     // Invariants.
     const uint8_t port0 = hostRelayPort0();
     const SystemMode mode = stateMachine.mode();
@@ -268,6 +272,7 @@ static void reset(const char* name, uint32_t startMs = 1000) {
     hostHeatRequests.clear();
     hostBeadsWet = false;
     hostSavedPurge = 0;
+    hostPanelServerOn = false;
     probeCareBegin();
     relay.begin();
     sensorsBegin();
@@ -831,6 +836,211 @@ static void testPanelSettingsAndAdmin() {
     runFor(p, 200);
     EXPECT(idle() && hostRelayPort0() == 0, "panel End cycle did not end the purge at once");
     EXPECT(logHas("Stop: S22 ADMIN_STOP"), "panel End cycle not logged as S22");
+}
+
+/* ---------- RS485 panel link (common/panel_link.h, src/panel_server.cpp) ---------- */
+
+static std::vector<uint8_t> hostPanelWire;  // bytes the controller sent toward the panel
+static void hostPanelWrite(const uint8_t* data, size_t length) {
+    hostPanelWire.insert(hostPanelWire.end(), data, data + length);
+}
+
+static std::vector<uint8_t> wireFrame(uint8_t type, uint16_t seq, const void* payload, uint16_t length,
+                                      uint8_t version = PANEL_LINK_VERSION) {
+    uint8_t out[PANEL_LINK_MAX_WIRE];
+    const size_t n = panelLinkEncode(version, type, seq, payload, length, out, sizeof(out));
+    return std::vector<uint8_t>(out, out + n);
+}
+
+/* Decode every frame the controller sent since the last call. */
+static std::vector<PanelFrame> takeReplies() {
+    static PanelLinkReader r;
+    std::vector<PanelFrame> frames;
+    for (uint8_t b : hostPanelWire) if (r.feed(b)) frames.push_back(r.frame());
+    hostPanelWire.clear();
+    return frames;
+}
+
+static uint16_t hostPanelSeq = 0;
+static std::vector<PanelFrame> request(uint8_t type, const void* payload, uint16_t length,
+                                       uint8_t version = PANEL_LINK_VERSION) {
+    const std::vector<uint8_t> w = wireFrame(type, ++hostPanelSeq, payload, length, version);
+    panelServerFeed(w.data(), w.size());
+    return takeReplies();
+}
+
+static std::vector<PanelFrame> poll(uint16_t lastEventSeen, bool wantDiag = false) {
+    PanelPollMsg p = {};
+    p.flags = wantDiag ? PANEL_POLL_WANT_DIAG : 0;
+    p.lastEventSeen = lastEventSeen;
+    return request(PANEL_POLL, &p, sizeof(p));
+}
+
+static bool statusOf(const std::vector<PanelFrame>& frames, PanelStatusMsg& out) {
+    for (const PanelFrame& f : frames) {
+        if (f.type == PANEL_STATUS && f.length == sizeof(out)) {
+            memcpy(&out, f.payload, sizeof(out));
+            return true;
+        }
+    }
+    return false;
+}
+
+static const PanelFrame* frameOfType(const std::vector<PanelFrame>& frames, uint8_t type) {
+    for (const PanelFrame& f : frames) if (f.type == type) return &f;
+    return nullptr;
+}
+
+static void panelLinkReset(const char* name) {
+    reset(name);
+    hostPanelWire.clear();
+    takeReplies();
+    panelServerBegin(hostPanelWrite);
+    hostPanelServerOn = true;
+}
+
+static void testPanelFrames() {
+    reset("Panel link frames: round trip with zeros and long runs, bad CRC, split and joined, boot noise");
+    if (skipping) return;
+    uint8_t payload[600];
+    for (size_t i = 0; i < sizeof(payload); ++i) payload[i] = (i % 97 == 0) ? 0 : (uint8_t)(i * 7 + 1);
+    memset(payload + 100, 0xAB, 300);  // one run longer than 254 non-zero bytes
+    const std::vector<uint8_t> w = wireFrame(PANEL_DIAG, 0x1234, payload, sizeof(payload));
+    EXPECT(!w.empty() && w.front() == 0 && w.back() == 0, "frame not delimited by 0x00");
+    size_t zeros = 0;
+    for (size_t i = 1; i + 1 < w.size(); ++i) if (w[i] == 0) zeros++;
+    EXPECT(zeros == 0, "a 0x00 inside the COBS body");
+
+    PanelLinkReader r;
+    int got = 0;
+    for (uint8_t b : w) if (r.feed(b)) got++;  // also covers a frame split into single bytes
+    EXPECT(got == 1, "round trip delivered %d frames", got);
+    EXPECT(r.frame().type == PANEL_DIAG && r.frame().seq == 0x1234 && r.frame().length == sizeof(payload) &&
+               memcmp(r.frame().payload, payload, sizeof(payload)) == 0,
+           "round trip changed the frame");
+
+    std::vector<uint8_t> bad = w;
+    bad[bad.size() / 2] ^= 0x10;  // one flipped bit
+    const uint32_t badBefore = r.badFrames();
+    got = 0;
+    for (uint8_t b : bad) if (r.feed(b)) got++;
+    EXPECT(got == 0 && r.badFrames() == badBefore + 1, "a corrupted frame was delivered");
+
+    // Boot text, then two frames back to back with no gap.
+    const char* boot = "ESP-ROM:esp32s3-20210327\r\nrst:0x15 (USB_UART_CHIP_RESET)\r\n";
+    std::vector<uint8_t> stream(boot, boot + strlen(boot));
+    PanelStopMsg s = {7};
+    std::vector<uint8_t> a = wireFrame(PANEL_STOP, 1, &s, sizeof(s));
+    std::vector<uint8_t> b2 = wireFrame(PANEL_STOP, 2, &s, sizeof(s));
+    stream.insert(stream.end(), a.begin(), a.end());
+    stream.insert(stream.end(), b2.begin() + 1, b2.end());  // the shared 0x00 between them
+    std::vector<uint16_t> seqs;
+    for (uint8_t b : stream) if (r.feed(b)) seqs.push_back(r.frame().seq);
+    EXPECT(seqs.size() == 2 && seqs[0] == 1 && seqs[1] == 2, "boot noise or joined frames lost a frame (%u)",
+           (unsigned)seqs.size());
+
+    // A run of garbage longer than the buffer, then a good frame: recovers.
+    for (int i = 0; i < 3000; ++i) r.feed((uint8_t)(1 + i % 200));
+    got = 0;
+    for (uint8_t b : a) if (r.feed(b)) got++;
+    EXPECT(got == 1, "reader did not recover after an overlong run");
+
+    uint8_t big[PANEL_LINK_MAX_PAYLOAD + 1] = {};
+    uint8_t out[PANEL_LINK_MAX_WIRE + 16];
+    EXPECT(panelLinkEncode(1, PANEL_DIAG, 0, big, sizeof(big), out, sizeof(out)) == 0, "oversize payload encoded");
+    EXPECT(sizeof(PanelDiagMsg) <= PANEL_LINK_MAX_PAYLOAD && sizeof(PanelEventMsg) <= PANEL_LINK_MAX_PAYLOAD,
+           "a message does not fit a frame");
+}
+
+static void testPanelLinkCommands() {
+    panelLinkReset("Panel link: status per request, start applied once, refusal reason, STOP across versions");
+    Plant p; p.model = dryingModel;
+    runFor(p, 40000);
+    PanelStatusMsg st = {};
+    std::vector<PanelFrame> rep = poll(0);
+    EXPECT(rep.size() == 1 && statusOf(rep, st), "no single STATUS reply to a poll");
+    EXPECT(rep.size() == 1 && rep[0].seq == hostPanelSeq, "reply seq does not match the request");
+    EXPECT(st.mode == (uint8_t)SystemMode::IDLE && !(st.flags & PANEL_ST_RUNNING), "status not idle");
+
+    PanelStartMsg start = {5, PANEL_START_PURGE};
+    EXPECT(statusOf(request(PANEL_START, &start, sizeof(start)), st), "no status after START");
+    EXPECT(st.lastCmdId == 5 && st.lastResult == PANEL_RESULT_ACCEPTED, "START not accepted (id %u result %u)",
+           st.lastCmdId, st.lastResult);
+    statusOf(request(PANEL_START, &start, sizeof(start)), st);  // the panel resends until it sees the result
+    runFor(p, 500);
+    EXPECT(stateMachine.mode() == SystemMode::PURGE, "purge did not start");
+    EXPECT(logCount("Panel: start") == 1, "a resent START was applied %u times", (unsigned)logCount("Panel: start"));
+
+    PanelStartMsg again = {6, PANEL_START_RECHARGE};
+    statusOf(request(PANEL_START, &again, sizeof(again)), st);
+    EXPECT(st.lastCmdId == 6 && st.lastResult == PANEL_RESULT_REFUSED && st.lastReason[0] != '\0',
+           "a start while running was not refused with a reason");
+
+    PanelStartMsg wrongVersion = {7, PANEL_START_RECHARGE};
+    statusOf(request(PANEL_START, &wrongVersion, sizeof(wrongVersion), PANEL_LINK_VERSION + 1), st);
+    EXPECT((st.flags & PANEL_ST_VERSION_BAD) && st.lastCmdId == 6, "a START with the wrong version was acted on");
+
+    PanelStopMsg stop = {8};
+    statusOf(request(PANEL_STOP, &stop, sizeof(stop), PANEL_LINK_VERSION + 1), st);
+    runFor(p, 500);
+    EXPECT(idle(), "a STOP with the wrong version was not acted on");
+    EXPECT(logHas("Stop: S01 USER"), "panel STOP not logged as S01");
+    EXPECT(st.lastCmdId == 8 && st.lastResult == PANEL_RESULT_ACCEPTED, "STOP result not reported");
+
+    PanelSettingsMsg set = {9, 9, 0, 40, 1};  // out of range: clamped like the setup screens
+    request(PANEL_SETTINGS, &set, sizeof(set));
+    EXPECT(stateMachine.config.dryerOnMinutes == 5 && stateMachine.config.dryerOffHours == 1 &&
+               stateMachine.config.dryerTargetRH == 30 && stateMachine.config.allowAutoRecharge,
+           "settings not clamped (%u %u %u)", stateMachine.config.dryerOnMinutes,
+           (unsigned)stateMachine.config.dryerOffHours, stateMachine.config.dryerTargetRH);
+
+    std::vector<uint8_t> w = wireFrame(PANEL_START, ++hostPanelSeq, &start, sizeof(start));
+    start.cmdId = 10;
+    w = wireFrame(PANEL_START, hostPanelSeq, &start, sizeof(start));
+    w[w.size() / 2] ^= 0x01;
+    panelServerFeed(w.data(), w.size());
+    EXPECT(takeReplies().empty(), "the controller answered a corrupted request");
+    runFor(p, 500);
+    EXPECT(idle(), "a corrupted START was acted on");
+}
+
+static void testPanelLinkEventsAndLoss() {
+    panelLinkReset("Panel link: stop message resent until seen, diag on request, panel loss is E01 and not a stop");
+    Plant p; p.model = dryingModel;
+    runFor(p, 40000);
+    PanelStartMsg start = {1, PANEL_START_RECHARGE};
+    request(PANEL_START, &start, sizeof(start));
+    EXPECT(runUntil(p, [] { return logHas("Recharge phase 2"); }, 3600000UL), "never reached PULSE_WAIT");
+    PanelStopMsg stop = {2};
+    request(PANEL_STOP, &stop, sizeof(stop));
+    runFor(p, 1000);
+    std::vector<PanelFrame> rep = poll(0);
+    const PanelFrame* ev = frameOfType(rep, PANEL_EVENT);
+    PanelEventMsg e = {};
+    if (ev != nullptr) memcpy(&e, ev->payload, sizeof(e));
+    EXPECT(ev != nullptr && e.eventId != 0 && strstr(e.text, "Stopping the Recharge") != nullptr,
+           "no cool-down message sent to the panel");
+    EXPECT(frameOfType(poll(0), PANEL_EVENT) != nullptr, "an unseen message was not sent again");
+    EXPECT(frameOfType(poll(e.eventId), PANEL_EVENT) == nullptr, "a seen message was sent again");
+
+    rep = poll(e.eventId, true);
+    EXPECT(frameOfType(rep, PANEL_DIAG) != nullptr, "no DIAG when the panel asked");
+    EXPECT(frameOfType(poll(e.eventId, true), PANEL_DIAG) == nullptr, "DIAG sent faster than its interval");
+    runFor(p, PANEL_DIAG_INTERVAL_MS);
+    EXPECT(frameOfType(poll(e.eventId, true), PANEL_DIAG) != nullptr, "no DIAG after its interval");
+
+    // The panel goes quiet in the cool down: logged once, the cool down carries on.
+    const size_t quietFrom = logMark();
+    runFor(p, PANEL_LOSS_MS + 5000);
+    const std::string quiet = Serial.log.substr(quietFrom);
+    size_t lost = 0;
+    for (size_t at = quiet.find("Event: E01 PANEL_LINK_LOST"); at != std::string::npos;
+         at = quiet.find("Event: E01 PANEL_LINK_LOST", at + 1)) lost++;
+    EXPECT(lost == 1, "E01 logged %u times for one loss", (unsigned)lost);
+    EXPECT(!panelServerLinkUp(), "link still shown up");
+    EXPECT(stateMachine.mode() == SystemMode::RECHARGE, "panel loss ended the cool down");
+    poll(e.eventId);
+    EXPECT(panelServerLinkUp() && logHas("Panel link back"), "link did not come back on the next request");
 }
 
 static void testDesiccantLock() {
@@ -1421,6 +1631,9 @@ int main(int argc, char** argv) {
     testShtProbeReplugFoundAgain();
     testPanelStartStopAndRefusal();
     testPanelSettingsAndAdmin();
+    testPanelFrames();
+    testPanelLinkCommands();
+    testPanelLinkEventsAndLoss();
     printf("\n%d checks, %d failures\n", checks, failures);
     return failures == 0 ? 0 : 1;
 }

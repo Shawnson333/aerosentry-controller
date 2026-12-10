@@ -101,6 +101,10 @@
    the bridge decides when a missing sensor is a real loss. */
 #define REMOTE_STATUS_INTERVAL_MS   10000UL
 
+/* --- RS485 panel link (docs/RS485_PANEL_LINK.md) --- */
+#define PANEL_LOSS_MS               30000UL  // no panel request this long: E01 logged, the cycle carries on
+#define PANEL_DIAG_INTERVAL_MS      1000UL   // Admin lines at most this often (only while the panel asks)
+
 /* --- Safety / cycle timing (best guesses; tune after testing) --- */
 #define SAT_LIMIT_RH            40.0f   // To-Engine RH hard-stop (%). Not used in Recharge.
 #define SAT_HOLD_MS             30000UL // Continuous time above limit while the pump is on

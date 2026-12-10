@@ -30,12 +30,15 @@ Status: design for the user's OK. Nothing built, nothing flashed. Items marked *
 - This gives both sides a heartbeat: the panel knows the controller is alive from replies, and the controller knows
   the panel is alive from requests.
 
-## 4. Frame
-`0x7E` start, then COBS-encoded bytes: `version(1) type(1) seq(2) length(2) payload(length) crc16(2)`, then `0x00`.
-- CRC-16/CCITT-FALSE over version..payload. Bad CRC, bad length or unknown type: the frame is dropped and counted.
-- `version` = protocol version. On a mismatch the panel shows "Controller firmware does not match" and blocks
-  starts; STOP is still sent (see 6).
-- `seq` is the request number from the panel; the reply carries the same seq.
+## 4. Frame (built: `common/panel_link.h`)
+`0x00`, COBS-encoded body, `0x00`. Body: `version(1) type(1) seq(2) length(2) payload(length) crc16(2)`, little
+endian.
+- CRC-16/CCITT-FALSE over version..payload. Bad COBS, bad length or bad CRC: the frame is dropped and counted.
+- The 0x00 bytes delimit frames, so noise between frames (boot text, half a frame after a reset) is dropped at the
+  next 0x00.
+- `version` = `PANEL_LINK_VERSION`. A request with another version is not acted on (STATUS comes back with the
+  `PANEL_ST_VERSION_BAD` flag) except STOP, whose payload layout never changes.
+- `seq` is the request number from the panel; every reply carries the same seq.
 
 ## 5. Messages
 Panel -> controller:
@@ -45,16 +48,16 @@ Panel -> controller:
 | STOP | command id | own type, fixed layout across versions |
 | START | command id, command (purge / dryer manual / dryer auto / recharge) | carries nothing else |
 | SETTINGS | command id, on minutes, off hours, target RH, auto recharge | applied as today (live, not saved); clamped on the controller |
-| ADMIN | command id, action, argument | End cycle (S22), Clear lock, Dry probe N, Relay test RO N, Set clock (epoch), Watchdog test |
+| ADMIN | command id, action, argument | Built: End cycle (S22), Clear lock, Dry probe (0 To / 1 From), Clock adjust (field, delta), Clock commit. Planned: relay test RO1-RO8 (idle only), controller watchdog test |
 
 Controller -> panel:
 | Type | Payload |
 |---|---|
-| STATUS (reply to every request) | mode, running, outputs (pump/heater/fan/valves), lock, purge recent, auto recharge armed, settings echo, To/From/ambient RH and temperature (smoothed, with valid bits), chamber F, vent pressure Pa, chip temperature, RTC epoch, status text (79 chars), last event id, last command id + result (accepted / refused + 79-char reason) |
+| STATUS (reply to every request) | Built: flags (running, pump, heater, fan, valves, lock, purge recent, To/From/chip valid, auto recharge setting, version bad), mode, settings echo, To/From RH (smoothed, centi), chip C x10, RTC epoch, clock text, status text (79 chars), newest event id, last command id + result + 79-char refusal reason. Planned with the I2C port: ambient RH and temperature, chamber F, vent Pa |
 | DIAG (only when the panel asks, Admin screen open) | probe state text, vent baseline / last step / pulse counts, relay port, recent 3 stops, loop max ms, firmware version |
 | EVENT (stop message) | event id, text (359 chars). Repeated in replies until the panel reports that event id as seen, so a stop message is never lost |
 
-Size: STATUS about 180 bytes, EVENT about 370, DIAG about 300.
+Sizes (built): STATUS 205 bytes, EVENT 362, DIAG 709 (max payload 768). One STATUS per request, then at most one EVENT (while one is unseen) or one DIAG (when asked, at most every `PANEL_DIAG_INTERVAL_MS`).
 
 ## 6. Commands, retries, STOP
 - Each command has a command id (panel counter). The panel resends it on every poll until a STATUS shows that id
