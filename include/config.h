@@ -225,7 +225,7 @@
 #define PURGE_QUALIFY_MS        60000UL    // Pump must run this long before a purge counts
 
 /* Hard thermal stops. Chamber is the heater control sensor.
-   The SHT31s should stay well below chamber temperature. */
+   The SHT40s should stay well below chamber temperature. */
 #define THERMAL_CHAMBER_F       RECHARGE_SOFT_OVERTEMP_F  // one number: 255F
 #define THERMAL_SENSOR_F        250
 

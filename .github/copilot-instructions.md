@@ -28,6 +28,10 @@ ESP32-S3 Arduino/PlatformIO controller for a hangar engine dehumidifier (mains h
 - `src/sensors.cpp`, `src/radio_link.cpp` - ESP-NOW in/out; `common/*.h` - packets shared by every board
 - `bringup/8di8ro/` - 8DI-8RO + I2C sensor bus bring-up (current hardware work)
 - `test/host/test_controller.cpp` - host sim scenarios; `tools/` - serial capture, analysis, remote bridge
+- `common/sht_probe.h` - SHT40 probe + heater guard (bring-up, host sim)
+- `test/host/fakes.cpp` - host fakes (clock, run state, ESP-NOW)
+- `include/clock_anchor.h` - software clock anchor for `src/system_clock.cpp`
+- `tools/logtime.py` - --from/--to stamp window (tested by `tools/test_tools.py`)
 - `docs/ERROR_CODES.md` - stop codes; `docs/BENCH_TEST_CHECKLIST.md` - read when planning a bench test
 - `docs/HANDOFF.md` - read only for design history and dead ends (roadmap = section 5.4)
 - `docs/PROJECT_NOTES.md` - grep `^## `, read one section; never load whole
