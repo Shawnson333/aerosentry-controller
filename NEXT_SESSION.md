@@ -16,7 +16,7 @@ asks). Read this, then the 2026-12-09 and 2026-12-10 entries at the end of `docs
   panel build env `panel-43` (`src/panel_main.cpp`), link-test responder in `bringup/8di8ro`.
 - FLASHED 2026-12-10 ~10:20 (user's go): COM11 8DI-8RO = bring-up with the link responder (2ab68d6); COM4 4.3 =
   env panel-43 (18cd4a5), so the 4.3 is a panel now, no longer a controller. Backups of both, verified, in
-  Documents\AeroSentry firmware backups6-12-10-before-link-test (RESTORE.txt). The bring-up booted fine
+  Documents\AeroSentry firmware backups\2026-12-10-before-link-test (RESTORE.txt). The bring-up booted fine
   (captures/2026-12-10-bringup-responder-boot.txt: all sensors, RTC, relays 0x00, "link ... (no panel)").
 - Next with the user: the link bench test itself (not started). Capture both ports (bringup_session.py on COM11,
   a capture on COM4, never poll): expect "Panel link UP" and good frames on the panel, rising "link requests" on the
