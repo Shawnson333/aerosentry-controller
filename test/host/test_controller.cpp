@@ -36,6 +36,7 @@
 #include "panel_api.h"
 #include "panel_link.h"
 #include "panel_server.h"
+#include "panel_client.h"
 
 extern std::vector<ProbeHeatRequest> hostHeatRequests;
 extern bool hostBeadsWet;
@@ -166,6 +167,26 @@ static void invariant(bool ok, const char* what) {
 static const char* onlyFilter = nullptr;  // run only scenarios whose title contains this
 static bool skipping = false;
 static bool hostPanelServerOn = false;  // only the panel link scenarios run the server
+static bool hostPanelClientOn = false;  // ... and the panel client scenarios a PanelClient
+static PanelClient hostClient;
+static std::vector<uint8_t> hostToController;  // the RS485 pair, one buffer per direction
+static bool hostCableCut = false;              // both directions lost
+static bool hostRepliesCut = false;            // controller -> panel lost
+extern int hostClockAdjustSum[5];
+static void hostClientWrite(const uint8_t* data, size_t length) {
+    if (!hostCableCut) hostToController.insert(hostToController.end(), data, data + length);
+}
+static std::vector<uint8_t> hostPanelWire;  // bytes the controller sent toward the panel
+static void moveRs485() {
+    if (!hostPanelClientOn) return;
+    hostClient.update();
+    std::vector<uint8_t> req;
+    req.swap(hostToController);
+    if (!req.empty()) panelServerFeed(req.data(), req.size());
+    std::vector<uint8_t> rep;
+    rep.swap(hostPanelWire);
+    if (!rep.empty() && !hostCableCut && !hostRepliesCut) hostClient.feed(rep.data(), rep.size());
+}
 
 static void step(Plant& p, uint32_t dt) {
     if (skipping) {  // a filtered-out scenario: let time pass, do nothing else
@@ -194,6 +215,7 @@ static void step(Plant& p, uint32_t dt) {
     radioLinkUpdate();
     stateMachine.update();
     if (hostPanelServerOn) panelServerUpdate();
+    moveRs485();
     // Invariants.
     const uint8_t port0 = hostRelayPort0();
     const SystemMode mode = stateMachine.mode();
@@ -273,6 +295,11 @@ static void reset(const char* name, uint32_t startMs = 1000) {
     hostBeadsWet = false;
     hostSavedPurge = 0;
     hostPanelServerOn = false;
+    hostPanelClientOn = false;
+    hostCableCut = false;
+    hostRepliesCut = false;
+    hostToController.clear();
+    for (int& d : hostClockAdjustSum) d = 0;
     probeCareBegin();
     relay.begin();
     sensorsBegin();
@@ -840,7 +867,6 @@ static void testPanelSettingsAndAdmin() {
 
 /* ---------- RS485 panel link (common/panel_link.h, src/panel_server.cpp) ---------- */
 
-static std::vector<uint8_t> hostPanelWire;  // bytes the controller sent toward the panel
 static void hostPanelWrite(const uint8_t* data, size_t length) {
     hostPanelWire.insert(hostPanelWire.end(), data, data + length);
 }
@@ -897,6 +923,125 @@ static void panelLinkReset(const char* name) {
     takeReplies();
     panelServerBegin(hostPanelWrite);
     hostPanelServerOn = true;
+}
+
+static int clientResults = 0, clientAccepted = 0;
+static std::string clientReason;
+static void clientResult(bool accepted, const char* reason) {
+    clientResults++;
+    if (accepted) clientAccepted++;
+    clientReason = reason != nullptr ? reason : "";
+}
+
+static void panelClientReset(const char* name) {
+    panelLinkReset(name);
+    hostClient = PanelClient();
+    hostClient.begin(hostClientWrite, 40000);
+    hostPanelClientOn = true;
+    clientResults = clientAccepted = 0;
+    clientReason.clear();
+}
+
+static void testPanelClientCommands() {
+    panelClientReset("Panel client: starts and STOP over the link, refusal reason, settings echo, admin diag");
+    Plant p;
+    runFor(p, 40000);
+    EXPECT(hostClient.linkUp(), "panel client never heard the controller");
+    EXPECT(strcmp(hostClient.status().statusText, "No link to the controller") != 0, "status still says no link");
+    hostClient.start(Command::START_PURGE, clientResult);
+    runFor(p, 1000);
+    EXPECT(clientResults == 1 && clientAccepted == 1, "purge start not confirmed (%d results)", clientResults);
+    EXPECT(stateMachine.mode() == SystemMode::PURGE && hostClient.status().running, "purge not running / not shown");
+    hostClient.start(Command::START_RECHARGE, clientResult);
+    runFor(p, 1000);
+    EXPECT(clientResults == 2 && clientAccepted == 1 && !clientReason.empty(),
+           "a start while running was not refused with a reason");
+    hostClient.stop();
+    runFor(p, 1000);
+    EXPECT(idle() && logHas("Stop: S01 USER"), "STOP over the link did not stop the purge");
+    EXPECT(logCount("Panel: STOP") == 1, "STOP applied %u times", (unsigned)logCount("Panel: STOP"));
+
+    ModeConfig c = hostClient.status().config;
+    c.dryerTargetRH = 25;
+    hostClient.setConfig(c);
+    EXPECT(hostClient.status().config.dryerTargetRH == 25, "the screen does not show the new setting at once");
+    runFor(p, 1000);
+    EXPECT(stateMachine.config.dryerTargetRH == 25, "setting did not reach the controller");
+    EXPECT(hostClient.status().config.dryerTargetRH == 25, "echo after the change is wrong");
+
+    static PanelDiag d;
+    hostClient.diag(d);
+    runFor(p, 1500);
+    hostClient.diag(d);
+    EXPECT(strcmp(d.firmware, FIRMWARE_VERSION) == 0, "admin diag did not arrive: %s", d.firmware);
+
+    for (int i = 0; i < 12; ++i) hostClient.clockAdjust(ClockField::MINUTE, +1);  // fast presses
+    hostClient.clockAdjust(ClockField::HOUR, -1);
+    hostClient.clockCommit();
+    runFor(p, 3000);
+    EXPECT(hostClockAdjustSum[(int)ClockField::MINUTE] == 12 && hostClockAdjustSum[(int)ClockField::HOUR] == -1,
+           "clock presses lost on the way (minute %d, hour %d)", hostClockAdjustSum[(int)ClockField::MINUTE],
+           hostClockAdjustSum[(int)ClockField::HOUR]);
+}
+
+static void testPanelClientLostReplyThenStop() {
+    panelClientReset("Panel client: START whose reply is lost, then STOP: never restarted, STOP applied once");
+    Plant p;
+    runFor(p, 40000);
+    hostRepliesCut = true;
+    hostClient.start(Command::START_PURGE, clientResult);
+    runFor(p, 300);  // the START reaches the controller; its reply does not come back
+    EXPECT(stateMachine.mode() == SystemMode::PURGE, "START did not reach the controller");
+    hostClient.stop();
+    EXPECT(clientResults == 1 && clientAccepted == 0, "the waiting start was not cancelled by STOP");
+    runFor(p, 1000);  // STOP resent several times, every reply lost
+    hostRepliesCut = false;
+    runFor(p, 5000);
+    EXPECT(idle(), "the purge is running after STOP (mode %s)", systemModeName(stateMachine.mode()));
+    EXPECT(logCount("Panel: start") == 1, "START applied %u times", (unsigned)logCount("Panel: start"));
+    EXPECT(logCount("Panel: STOP") == 1, "STOP applied %u times", (unsigned)logCount("Panel: STOP"));
+
+    // The same at the frame level, without the client's cancel: a resent START after a STOP.
+    PanelStartMsg s = {20, PANEL_START_PURGE};
+    request(PANEL_START, &s, sizeof(s));
+    runFor(p, 300);
+    PanelStopMsg st = {21};
+    request(PANEL_STOP, &st, sizeof(st));
+    runFor(p, 300);
+    request(PANEL_START, &s, sizeof(s));
+    runFor(p, 1000);
+    EXPECT(idle(), "a START resent after a STOP restarted the cycle");
+}
+
+static void testPanelClientLinkLoss() {
+    panelClientReset("Panel client: cable cut shows no link and refuses starts; STOP waits and goes through");
+    Plant p; p.model = dryingModel;
+    runFor(p, 40000);
+    hostClient.start(Command::START_RECHARGE, clientResult);
+    EXPECT(runUntil(p, [] { return logHas("Recharge phase 2"); }, 3600000UL), "never reached PULSE_WAIT");
+    hostCableCut = true;
+    runFor(p, PANEL_LINK_LOST_MS + 500);
+    EXPECT(!hostClient.linkUp(), "link still up with the cable cut");
+    EXPECT(strcmp(hostClient.status().statusText, "No link to the controller") == 0, "status: %s",
+           hostClient.status().statusText);
+    EXPECT(!hostClient.status().toShownOk, "old humidity still shown as valid");
+    EXPECT(hostClient.status().running, "running flag lost: the STOP button would disappear");
+    const int before = clientResults;
+    hostClient.start(Command::START_PURGE, clientResult);
+    EXPECT(clientResults == before + 1 && clientReason == "No link to the controller.",
+           "a start without a link was not refused at once: %s", clientReason.c_str());
+    hostClient.stop();
+    runFor(p, 3000);
+    EXPECT(stateMachine.mode() == SystemMode::RECHARGE && !logHas("Panel: STOP"), "STOP crossed a cut cable");
+    hostCableCut = false;
+    runFor(p, 1000);
+    EXPECT(logCount("Panel: STOP") == 1, "STOP not delivered once after the cable came back");
+    EXPECT(hostClient.linkUp(), "link did not come back");
+    runFor(p, 2000);
+    const char* m = hostClient.takeStopMessage();
+    EXPECT(m != nullptr && strstr(m, "Stopping the Recharge") != nullptr, "no cool-down message on the panel");
+    runFor(p, 2000);
+    EXPECT(hostClient.takeStopMessage() == nullptr, "the message was shown twice");
 }
 
 static void testPanelFrames() {
@@ -1634,6 +1779,9 @@ int main(int argc, char** argv) {
     testPanelFrames();
     testPanelLinkCommands();
     testPanelLinkEventsAndLoss();
+    testPanelClientCommands();
+    testPanelClientLostReplyThenStop();
+    testPanelClientLinkLoss();
     printf("\n%d checks, %d failures\n", checks, failures);
     return failures == 0 ? 0 : 1;
 }

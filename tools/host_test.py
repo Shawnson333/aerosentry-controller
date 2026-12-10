@@ -28,6 +28,7 @@ SOURCES = [
     "src/probe_care.cpp",
     "src/panel_direct.cpp",
     "src/panel_server.cpp",
+    "src/panel_client.cpp",
     "test/host/fakes.cpp",
     "test/host/test_controller.cpp",
 ]

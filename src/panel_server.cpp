@@ -13,10 +13,42 @@
 static PanelWriteFn writeOut = nullptr;
 static PanelLinkReader reader;
 
-// The last command: applied once, its result repeated in every STATUS.
+// The last command: its result is repeated in every STATUS.
 static uint16_t lastCmdId = 0;
 static uint8_t lastResult = PANEL_RESULT_NONE;
 static char lastReason[80] = "";
+
+/* Recently applied command ids with their results. A resent command found here is
+   never applied again, only reported again. Remembering only the last id is not
+   enough: START (reply lost), then STOP, then the START resent would restart the
+   cycle after the stop. */
+struct AppliedCommand {
+    uint16_t id;
+    uint8_t result;
+    char reason[80];
+};
+static AppliedCommand applied[PANEL_CMD_HISTORY] = {};
+static uint8_t appliedNext = 0;
+
+static void remember() {
+    AppliedCommand& a = applied[appliedNext];
+    appliedNext = (uint8_t)((appliedNext + 1) % PANEL_CMD_HISTORY);
+    a.id = lastCmdId;
+    a.result = lastResult;
+    panelLinkCopyText(a.reason, sizeof(a.reason), lastReason);
+}
+
+/* True if id was applied already; its old result becomes the reported one. */
+static bool alreadyApplied(uint16_t id) {
+    for (const AppliedCommand& a : applied) {
+        if (a.id == 0 || a.id != id) continue;
+        lastCmdId = a.id;
+        lastResult = a.result;
+        panelLinkCopyText(lastReason, sizeof(lastReason), a.reason);
+        return true;
+    }
+    return false;
+}
 
 // Stop messages: kept and resent until the panel reports it has shown them.
 static uint16_t eventId = 0;
@@ -180,10 +212,11 @@ static void handleRequest(const PanelFrame& f) {
         PanelStopMsg s;
         if (f.length >= sizeof(s)) {
             memcpy(&s, f.payload, sizeof(s));
-            if (s.cmdId != lastCmdId) {
+            if (s.cmdId != 0 && !alreadyApplied(s.cmdId)) {
                 Serial.println(F("Panel: STOP"));
                 panelStop();
                 setResult(s.cmdId, true, nullptr);
+                remember();
             }
         } else {
             badPayloads++;
@@ -200,7 +233,7 @@ static void handleRequest(const PanelFrame& f) {
             }
             case PANEL_START: {
                 PanelStartMsg s;
-                if (!payloadAs(f, s) || s.cmdId == lastCmdId) break;
+                if (!payloadAs(f, s) || s.cmdId == 0 || alreadyApplied(s.cmdId)) break;
                 const Command cmd = startCommand(s.start);
                 lastCmdId = s.cmdId;
                 if (cmd == Command::NONE) {
@@ -208,13 +241,14 @@ static void handleRequest(const PanelFrame& f) {
                 } else {
                     panelStart(cmd, startResult);
                 }
+                remember();
                 Serial.printf("Panel: start %u %s\n", (unsigned)s.start,
                               lastResult == PANEL_RESULT_ACCEPTED ? "accepted" : "refused");
                 break;
             }
             case PANEL_SETTINGS: {
                 PanelSettingsMsg s;
-                if (!payloadAs(f, s) || s.cmdId == lastCmdId) break;
+                if (!payloadAs(f, s) || s.cmdId == 0 || alreadyApplied(s.cmdId)) break;
                 // Same limits as the setup screens.
                 ModeConfig c = panelStatus().config;
                 c.dryerOnMinutes = s.onMinutes < 1 ? 1 : (s.onMinutes > 5 ? 5 : s.onMinutes);
@@ -223,12 +257,14 @@ static void handleRequest(const PanelFrame& f) {
                 c.allowAutoRecharge = s.autoRecharge != 0;
                 panelSetConfig(c);
                 setResult(s.cmdId, true, nullptr);
+                remember();
                 break;
             }
             case PANEL_ADMIN: {
                 PanelAdminMsg a;
-                if (!payloadAs(f, a) || a.cmdId == lastCmdId) break;
+                if (!payloadAs(f, a) || a.cmdId == 0 || alreadyApplied(a.cmdId)) break;
                 handleAdmin(a);
+                remember();
                 break;
             }
             default:
@@ -258,6 +294,8 @@ void panelServerBegin(PanelWriteFn write) {
     lastCmdId = 0;
     lastResult = PANEL_RESULT_NONE;
     lastReason[0] = '\0';
+    for (AppliedCommand& a : applied) a.id = 0;
+    appliedNext = 0;
     eventId = 0;
     eventText[0] = '\0';
     panelSeenEvent = 0;

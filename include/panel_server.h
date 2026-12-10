@@ -6,10 +6,7 @@
    each one with a STATUS frame, plus one EVENT or DIAG frame when due.
    The transport is passed in, so the host sim can drive it without a UART. */
 
-#include <stdint.h>
-#include <stddef.h>
-
-typedef void (*PanelWriteFn)(const uint8_t* data, size_t length);
+#include "panel_link.h"  // PanelWriteFn
 
 void panelServerBegin(PanelWriteFn write);
 /* Bytes received from the panel. */

@@ -136,7 +136,8 @@ time_t hostSavedPurge = 0;  // the purge time saved in NVS, read by StateMachine
 void systemClockSavePurge() {}
 time_t systemClockSavedPurge() { return hostSavedPurge; }
 void systemClockCommit() {}
-void systemClockAdjust(ClockField, int) {}
+int hostClockAdjustSum[5] = {};  // what the panel link asked of the clock, per ClockField
+void systemClockAdjust(ClockField field, int delta) { hostClockAdjustSum[(int)field] += delta; }
 int systemClockGet(ClockField) { return 0; }
 void systemClockFormat(char *buffer, size_t size) { snprintf(buffer, size, "--"); }
 uint32_t mainLoopMaxMs() { return 0; }  // main.cpp on the board

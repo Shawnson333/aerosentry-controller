@@ -104,6 +104,14 @@
 /* --- RS485 panel link (docs/RS485_PANEL_LINK.md) --- */
 #define PANEL_LOSS_MS               30000UL  // no panel request this long: E01 logged, the cycle carries on
 #define PANEL_DIAG_INTERVAL_MS      1000UL   // Admin lines at most this often (only while the panel asks)
+#define PANEL_CMD_HISTORY           8        // applied command ids remembered: a resent one is never applied twice
+/* Panel side (4.3 Type B, Waveshare's 02_RS485_Test: Serial1, RX 43, TX 44, automatic direction). */
+#define PANEL_RS485_RX_PIN          43
+#define PANEL_RS485_TX_PIN          44
+#define PANEL_RS485_BAUD            115200
+#define PANEL_POLL_MS               200UL    // one request this often
+#define PANEL_LINK_LOST_MS          2000UL   // no valid STATUS this long: "No link to the controller"
+#define PANEL_CMD_TIMEOUT_MS        2000UL   // a command not confirmed this long: given up, the screen says so
 
 /* --- Safety / cycle timing (best guesses; tune after testing) --- */
 #define SAT_LIMIT_RH            40.0f   // To-Engine RH hard-stop (%). Not used in Recharge.

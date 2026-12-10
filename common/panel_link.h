@@ -135,6 +135,9 @@ struct PanelDiagMsg {
 };
 #pragma pack(pop)
 
+/* Sends bytes on the RS485 UART (or into a test buffer). */
+typedef void (*PanelWriteFn)(const uint8_t* data, size_t length);
+
 inline uint16_t panelLinkCrc(const uint8_t* data, size_t length);
 
 /* Build one wire frame into out (leading and trailing 0x00 included).
