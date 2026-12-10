@@ -1114,3 +1114,18 @@ in 2 min and 104 F in 5 min; 175 F start rose 43 F in 2 min; 222 F start rose 17
   covers this in the vent check, as with the HX711).
 - Unverified: the 3.1x factor (hand depths, about +/-10% between dunks), and the vent
   thresholds (need pump pulses on the real vent, with AC power, when the user says so).
+
+## 2026-12-10: panel API (RS485 step 1, refactor only, nothing flashed)
+- The screens no longer call the controller directly. `include/panel_api.h` is the one interface (status snapshot,
+  admin diag lines, start with a result callback, stop, settings, End cycle, Clear lock, Dry probe, clock editor);
+  `src/panel_direct.cpp` answers it on the same chip with the code the screens used to run. The loop's screen
+  refresh moved from `main.cpp` to `uiService()` in `ui.cpp`; `systemClockSave()` stays in `main.cpp` on its own
+  1 s tick (it rate-limits itself to 60 s, as before).
+- Single-board only, unchanged: the Admin relay test page (`ui_relay_test.cpp`, old XL9535 board).
+- Differences to know: `panelUpdate()` runs every loop pass (it formats the clock and status text each pass, before
+  only once a second); a small CPU cost, not measured on the board. Image +385 bytes.
+- Checked: host sim 868 checks 0 failures, with two new panel scenarios (start accepted / refused with a reason,
+  STOP in a hot recharge cools first and gives the screen its message, S01; settings reach the controller and echo
+  back; Clear lock refused while running; End cycle S22). Tools tests OK. Both 4.3 envs build. Not run on a board.
+- Design decisions recorded in `docs/RS485_PANEL_LINK.md` section 7: a lost panel is a logged event, not a stop; a
+  panel power reset after 30 s (RO8 proposal, needs the user's OK); e-stop on DI1 later.
