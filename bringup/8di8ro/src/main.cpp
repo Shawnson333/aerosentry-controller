@@ -22,6 +22,8 @@
 #include "config.h"
 #include "probe_heat.h"  // dewPointC
 #include "sht_probe.h"
+#include "panel_link.h"
+#include <time.h>
 
 static TwoWire &onboard = Wire;     // controller 0: TCA9554 + PCF85063
 static TwoWire &sensorBus = Wire1;  // controller 1: TCA9548A and the sensors behind it
@@ -433,6 +435,92 @@ static void printBanner() {
     shtSerials();
 }
 
+/* ---------------- RS485 link test responder ---------------- */
+/* Answers the 4.3 panel build like a controller would, with real To/From humidity and
+   the RTC time, so the link can be proven before any control exists. Every command is
+   refused except STOP (accepted: there is nothing to stop). Nothing here moves a relay. */
+
+static PanelLinkReader linkReader;
+static uint32_t linkRequests = 0, linkCommands = 0;
+static uint16_t linkLastCmdId = 0;
+static uint8_t linkLastResult = PANEL_RESULT_NONE;
+static char linkLastReason[80] = "";
+static uint32_t linkLastRequestMs = 0;
+static bool linkToOk = false, linkFromOk = false;
+static float linkToRh = 0, linkFromRh = 0;
+
+static void linkSend(uint8_t type, uint16_t seq, const void *payload, uint16_t length) {
+    static uint8_t wire[PANEL_LINK_MAX_WIRE];
+    const size_t n = panelLinkEncode(PANEL_LINK_VERSION, type, seq, payload, length, wire, sizeof(wire));
+    if (n > 0) Serial1.write(wire, n);
+}
+
+static void linkStatus(uint16_t seq, bool versionBad) {
+    PanelStatusMsg m = {};
+    m.flags = (linkToOk ? PANEL_ST_TO_OK : 0) | (linkFromOk ? PANEL_ST_FROM_OK : 0) | PANEL_ST_CHIP_OK |
+              (versionBad ? PANEL_ST_VERSION_BAD : 0);
+    m.mode = 0;  // idle
+    m.onMinutes = 3;
+    m.offHours = 1;
+    m.targetRH = 20;
+    m.toRhCenti = linkToOk ? (int16_t)lroundf(linkToRh * 100.0f) : -1;
+    m.fromRhCenti = linkFromOk ? (int16_t)lroundf(linkFromRh * 100.0f) : -1;
+    m.chipCTimes10 = (int16_t)lroundf(temperatureRead() * 10.0f);
+    char now[24] = "";
+    bool osc = false;
+    int y = 0, mo = 0, d = 0, h = 0, mi = 0, s = 0;
+    if (rtcRead(now, sizeof(now), osc) && sscanf(now, "%d-%d-%d %d:%d:%d", &y, &mo, &d, &h, &mi, &s) == 6) {
+        struct tm t = {};
+        t.tm_year = y - 1900;
+        t.tm_mon = mo - 1;
+        t.tm_mday = d;
+        t.tm_hour = h;
+        t.tm_min = mi;
+        t.tm_sec = s;
+        m.epoch = (uint32_t)mktime(&t);
+        snprintf(m.clockText, sizeof(m.clockText), "%02d:%02d  %02d/%02d/%04d", h, mi, mo, d, y);
+    }
+    m.lastCmdId = linkLastCmdId;
+    m.lastResult = linkLastResult;
+    panelLinkCopyText(m.statusText, sizeof(m.statusText), "LINK TEST: 8DI-8RO bring-up, no control");
+    panelLinkCopyText(m.lastReason, sizeof(m.lastReason), linkLastReason);
+    linkSend(PANEL_STATUS, seq, &m, sizeof(m));
+}
+
+static void linkCommand(const char *what, uint16_t id, bool accept) {
+    if (id == 0 || id == linkLastCmdId) return;  // a resend: report the same result again
+    linkCommands++;
+    linkLastCmdId = id;
+    linkLastResult = accept ? PANEL_RESULT_ACCEPTED : PANEL_RESULT_REFUSED;
+    panelLinkCopyText(linkLastReason, sizeof(linkLastReason),
+                      accept ? "" : "Link test: the bring-up does not control anything.");
+    Serial.printf("Link: %s id %u %s\n", what, (unsigned)id, accept ? "accepted (nothing to do)" : "refused");
+}
+
+/* Answer only the newest request waiting: after a long blocking command (press) old
+   requests are dropped instead of answered in a burst that would collide with new ones. */
+static void linkService() {
+    bool have = false;
+    PanelFrame f;
+    while (Serial1.available() > 0) {
+        if (linkReader.feed((uint8_t)Serial1.read())) {
+            f = linkReader.frame();
+            if (f.type < PANEL_STATUS) have = true;
+        }
+    }
+    if (!have) return;
+    linkRequests++;
+    linkLastRequestMs = millis();
+    const bool versionBad = f.version != PANEL_LINK_VERSION;
+    uint16_t id = 0;
+    if (f.length >= 2) id = (uint16_t)(f.payload[0] | (f.payload[1] << 8));
+    if (f.type == PANEL_STOP) linkCommand("STOP", id, true);
+    else if (!versionBad && f.type == PANEL_START) linkCommand("START", id, false);
+    else if (!versionBad && f.type == PANEL_SETTINGS) linkCommand("SETTINGS", id, false);
+    else if (!versionBad && f.type == PANEL_ADMIN) linkCommand("ADMIN", id, false);
+    linkStatus(f.seq, versionBad);
+}
+
 static void printHelp() {
     Serial.println(F("Commands: p N (pulse relay N=1-8 for 1 s), sweep, off, scan, serials,"));
     Serial.println(F("  press [seconds] (pressure stream, default 20), muxreset, time,"));
@@ -452,6 +540,10 @@ static void printStatus() {
     const uint32_t start = millis();
     const HumidityReading to = readHumidity(CH_TO_ENGINE);
     const HumidityReading from = readHumidity(CH_FROM_ENGINE);
+    linkToOk = to.ok;
+    linkToRh = to.rh;
+    linkFromOk = from.ok;
+    linkFromRh = from.rh;
     const HumidityReading amb = readHumidity(CH_AMBIENT);
     const ChamberReading ch = readChamber();
     const PressureReading pr = readPressure();
@@ -476,10 +568,12 @@ static void printStatus() {
     if (!rtcRead(now, sizeof(now), osc)) snprintf(now, sizeof(now), "B04");
     const int out = tcaReady ? tcaRead(0x01) : -1;
     Serial.printf("%lu ms |%s To %s | From %s | Amb %s | chamber %s | press %s | bus %lu ms, mux resets %lu | "
-                  "RTC %s%s | relays 0x%02X\n",
+                  "RTC %s%s | relays 0x%02X | link requests %lu commands %lu bad %lu%s\n",
                   (unsigned long)millis(), muxReady ? "" : " B13 mux missing |", toText, fromText, ambText, chText,
                   prText, (unsigned long)busMs,
-                  (unsigned long)muxResets, now, osc ? " B05" : "", out & 0xFF);
+                  (unsigned long)muxResets, now, osc ? " B05" : "", out & 0xFF, (unsigned long)linkRequests,
+                  (unsigned long)linkCommands, (unsigned long)linkReader.badFrames(),
+                  millis() - linkLastRequestMs < 2000UL ? "" : " (no panel)");
 }
 
 static void handleCommand(char *line) {
@@ -559,6 +653,10 @@ void setup() {
     sensorBusUp = sensorBus.begin(SENSOR_SDA_PIN, SENSOR_SCL_PIN, SENSOR_I2C_HZ);
     muxAtBoot = muxDetect();
 
+    Serial1.setRxBufferSize(1024);
+    Serial1.setTxBufferSize(1024);
+    Serial1.begin(RS485_BAUD, SERIAL_8N1, RS485_RX_PIN, RS485_TX_PIN);
+
     Serial.begin(115200);
     const uint32_t waitStart = millis();
     while (!Serial && millis() - waitStart < 3000UL) delay(10);
@@ -568,6 +666,7 @@ void setup() {
 }
 
 void loop() {
+    linkService();
     readCommands();
     relayUpdate();
     static uint32_t lastStatus = 0;

@@ -43,4 +43,10 @@ static const char *const RELAY_NAMES[8] = {
 #define RELAY_SWEEP_GAP_MS  1000UL
 #define STATUS_INTERVAL_MS  2000UL
 
+/* RS485 link test (2026-12-10, docs/RS485_PANEL_LINK.md step 3). Pins from the Waveshare wiki
+   and a community ESPHome template (TX 17, RX 18, no direction pin). */
+#define RS485_TX_PIN        17
+#define RS485_RX_PIN        18
+#define RS485_BAUD          115200
+
 #endif
