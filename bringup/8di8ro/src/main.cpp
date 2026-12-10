@@ -37,6 +37,8 @@ static uint32_t sweepIdleSinceMs = 0;
 static bool sensorBusUp = false;
 static bool muxReady = false;
 static uint32_t muxResets = 0;
+static int idleSdaPull = -1, idleSclPull = -1;  // line levels before the I2C driver starts, pull-ups only
+static bool muxAtBoot = false;
 
 /* ---------------- Onboard bus: TCA9554 relays ---------------- */
 /* Registers: 0 input (pin levels), 1 output, 2 polarity, 3 config (1 = input). */
@@ -196,7 +198,9 @@ static void scanSensorBus() {
         return;
     }
     muxDetect();
-    Serial.printf("Sensor bus SDA %d SCL %d, main side:", SENSOR_SDA_PIN, SENSOR_SCL_PIN);
+    Serial.printf("Sensor bus SDA %d SCL %d, mux at 0x70: %s, main side:", SENSOR_SDA_PIN, SENSOR_SCL_PIN,
+                  muxReady ? "yes" : "no");
+    Serial.flush();  // if a probe below hangs, this line still reaches the log
     for (uint8_t a = 0x08; a < 0x78; ++a) if (sensorHas(a)) Serial.printf(" 0x%02X", a);
     Serial.println();
     if (!muxReady) {
@@ -422,6 +426,9 @@ static void printBanner() {
     } else {
         Serial.println(F("B04 RTC did not answer at 0x51"));
     }
+    Serial.printf("Sensor bus before start (pull-ups only): SDA %s, SCL %s; mux answered at boot: %s\n",
+                  idleSdaPull ? "high" : "LOW", idleSclPull ? "high" : "LOW", muxAtBoot ? "yes" : "no");
+    Serial.flush();
     scanSensorBus();
     shtSerials();
 }
@@ -542,8 +549,15 @@ void setup() {
     digitalWrite(MUX_RESET_PIN, HIGH);
     muxReset();
     muxResets = 0;
+    // Idle levels with only the pull-ups (board and mux), before the driver owns the pins:
+    // both should read high. Low = line held down (short, unpowered mux, swapped wire).
+    pinMode(SENSOR_SDA_PIN, INPUT);
+    pinMode(SENSOR_SCL_PIN, INPUT);
+    delayMicroseconds(100);
+    idleSdaPull = digitalRead(SENSOR_SDA_PIN);
+    idleSclPull = digitalRead(SENSOR_SCL_PIN);
     sensorBusUp = sensorBus.begin(SENSOR_SDA_PIN, SENSOR_SCL_PIN, SENSOR_I2C_HZ);
-    muxDetect();
+    muxAtBoot = muxDetect();
 
     Serial.begin(115200);
     const uint32_t waitStart = millis();
