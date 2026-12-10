@@ -53,11 +53,11 @@ Panel -> controller:
 Controller -> panel:
 | Type | Payload |
 |---|---|
-| STATUS (reply to every request) | Built: flags (running, pump, heater, fan, valves, lock, purge recent, To/From/chip valid, auto recharge setting, version bad), mode, settings echo, To/From RH (smoothed, centi), chip C x10, RTC epoch, clock text, status text (79 chars), newest event id, last command id + result + 79-char refusal reason. Planned with the I2C port: ambient RH and temperature, chamber F, vent Pa |
+| STATUS (reply to every request) | Built: flags (running, pump, heater, fan, valves, lock, purge recent, To/From/chip valid, auto recharge setting, version bad), mode, settings echo, To/From RH (smoothed, centi), chip C x10, RTC epoch, clock text, status text (79 chars), newest event id, last command id + result + 79-char refusal reason. Version 2 (2026-12-10): ambient RH and temperature, chamber F, vent 0.1 Pa, each with a valid flag (8DI-8RO; never valid on the 4.3 single board) |
 | DIAG (only when the panel asks, Admin screen open) | probe state text, vent baseline / last step / pulse counts, relay port, recent 3 stops, loop max ms, firmware version |
 | EVENT (stop message) | event id, text (359 chars). Repeated in replies until the panel reports that event id as seen, so a stop message is never lost |
 
-Sizes (built): STATUS 205 bytes, EVENT 362, DIAG 709 (max payload 768). One STATUS per request, then at most one EVENT (while one is unseen) or one DIAG (when asked, at most every `PANEL_DIAG_INTERVAL_MS`).
+Sizes (built): STATUS 215 bytes (version 2), EVENT 362, DIAG 709 (max payload 768). `PANEL_LINK_VERSION` 2 since 2026-12-10: the controller and the panel must be flashed together. One STATUS per request, then at most one EVENT (while one is unseen) or one DIAG (when asked, at most every `PANEL_DIAG_INTERVAL_MS`).
 
 ## 6. Commands, retries, STOP
 - Each command has a command id (panel counter). The panel resends it on every poll until a STATUS shows that id
@@ -108,7 +108,8 @@ Sizes (built): STATUS 205 bytes, EVENT 362, DIAG 709 (max payload 768). One STAT
    sends fake status and prints received commands. Proves pins, direction, termination, error rate. Flash only
    when told.
 4. Controller build on the 8DI-8RO (relay driver, RTC, I2C sensors, median vent judge, recharge end rule), with host
-   scenarios; then the panel against it, still without AC; then the first AC test (vent pulse data).
+   scenarios (built and host-tested 2026-12-10, env `controller-8di8ro`, not flashed); then the panel against it,
+   still without AC; then the first AC test (vent pulse data).
 
 ## 10. Open
 - Decided 2026-12-10: link loss = event code only, panel power reset on RO6 (NC), e-stop kills all power in

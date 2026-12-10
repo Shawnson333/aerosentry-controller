@@ -1,14 +1,13 @@
 # Where we left off (2026-12-10)
 
 Current state only. Rules live in `.github/copilot-instructions.md` and `.github/instructions/`.
-Branch `v1-beta` (main is older; not touched). Commits since 2026-12-09 are LOCAL, not pushed (push only when the user
-asks). Read this, then the 2026-12-09 and 2026-12-10 entries at the end of `docs/PROJECT_NOTES.md`,
+Branch `v1-beta` (main is older; not touched). All of step 4 pushed 2026-12-10 (user's go). Read this, then the 2026-12-09 and 2026-12-10 entries at the end of `docs/PROJECT_NOTES.md`,
 `docs/RS485_PANEL_LINK.md`, and the 2026-12-04 / 2026-12-10 sections of `docs/HARDWARE_MIGRATION_NOTES.md`.
 
 ## Now: 8DI-8RO changeover, RS485 panel link
 - User decisions (2026-12-10): the 4.3 stays as the screen, over RS485 (no headless control: sensors may be checked
   over serial, but no control until the display is in). A lost panel is event E01, not a stop. The panel's 12 V runs
-  through RO6 on its NC contact (reset after 30 s, not built yet). E-stop kills all power in hardware (no input).
+  through RO6 on its NC contact (reset after 30 s, built in step 4). E-stop kills all power in hardware (no input).
 - Relay map (user, 2026-12-10): RO1 pump, RO2 heater, RO3 fan, RO4 To-Engine valve, RO5 From-Engine valve,
   RO6 panel power (NC), RO7 AUX engine heater, RO8 AUX accessory.
 - Built, host-tested, NOT on hardware: panel API (`include/panel_api.h`, `src/panel_direct.cpp`), link frames
@@ -21,8 +20,20 @@ asks). Read this, then the 2026-12-09 and 2026-12-10 entries at the end of `docs
 - Link bench test PASSED 2026-12-10 (PROJECT_NOTES 2026-12-10): 0 bad frames in about 6,300 each way over 15 min,
   Purge and clock edits refused as designed, recovery after an A-wire pull. Open from it: the link looked one-way
   for about 9 s during the reconnect; the 8DI-8RO RTC ran 4 s behind the PC.
-- Now: step 4, the controller build on the 8DI-8RO, per `docs/CONTROLLER_8DI8RO_PLAN.md` (agreed with the user
-  2026-12-10, its section 10 is the commit order). Nothing flashed for it; the boards still run the link test.
+- Step 4 BUILT and host-tested 2026-12-10, NOT flashed (`docs/CONTROLLER_8DI8RO_PLAN.md`, PROJECT_NOTES 2026-12-10):
+  env `controller-8di8ro` (TCA9554 relays with read-back S23, PCF85063, non-blocking I2C sensors S24, local probe
+  drying, RO6 reset E02, RS485 server on Serial1), median vent judging, water-ratio recharge end with
+  `RECHARGE_MAX_MS` 16 h, panel link version 2 (ambient, chamber, vent on the screen). Checks: 4.3 sim and
+  `tools/host_test.py --board 8di8ro`.
+- FLASH NOT DONE (user had said flash if all good, 2026-12-10): COM11 was locked by Windows ("Access is denied", no
+  process holding it; the Garmin Aviation Database Manager was running and may have grabbed it when esptool reset
+  the board; pnputil restart needs admin). Fix: unplug/replug the 8DI-8RO USB (or close Garmin first). COM4 backup
+  done and verified (Documents\AeroSentry firmware backups6-12-10-before-controller-flash); COM11 still to back
+  up (esptool read_flash 0x0 0x400000, then verify_flash).
+- Next: back up COM11, flash `controller-8di8ro` to COM11 and `panel-43` (link version 2) to COM4 together (never
+  one without the other: a version-1 panel shows "No link"); no AC: sensors, link, the new screen line, a Purge with relays clicking and no loads (check
+  the RO map by ear), RO6 by pulling the panel's RS485 for 30 s; then the first AC test for the vent thresholds
+  (`P` lines) and the water ratio (`Recharge ratio` lines). The boards still run the link test until then.
 - Open: GPIO 21 may be the TF card CS (community template): mux RESET vs SD logging later. SEN0343 reads about 3.1x
   low against the water column (PROJECT_NOTES 2026-12-09); vent thresholds wait for pump pulses on the first AC test.
 

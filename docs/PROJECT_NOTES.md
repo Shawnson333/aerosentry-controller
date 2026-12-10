@@ -1271,3 +1271,15 @@ in 2 min and 104 F in 5 min; 175 F start rose 43 F in 2 min; 222 F start rose 17
   read on the chip), the 20 ms Wire timeouts on the real buses, the SHT40 heater driven from this board, the RS485
   reply time with this loop, and five `P` lines a second on the USB log. GPIO 21 (mux reset) vs the TF card CS is
   still open.
+
+## 2026-12-10: panel link version 2: ambient, chamber and vent on the screen (step 4 commit 5; nothing flashed)
+- User decision: in step 4. STATUS carries ambient RH and temperature, chamber F and vent pressure (0.1 Pa), each
+  with a valid flag (`PANEL_ST_AMBIENT_OK`, `_CHAMBER_OK`, `_VENT_OK`); 215 bytes. `PANEL_LINK_VERSION` 2: the
+  8DI-8RO controller and the 4.3 panel must be flashed together. A version-1 panel drops the longer STATUS (size
+  check) and shows "No link to the controller"; its STOP is still acted on (any version) but never confirmed. The bring-up responder is rebuilt with it (its new fields stay invalid).
+- Main screen: one line under the buttons, `Ambient 55 %  64 F     Chamber 240 F     Vent 12.3 Pa`, only the valid
+  ones, hidden when none (so the 4.3 single board looks as before). The vent value is on the sensor's datasheet
+  scale (about 3.1x low). The panel greys them with the rest when the link is lost.
+- Host sim (8DI-8RO): a real PanelClient on the link shows the three readings and drops them when the sensor bus
+  goes; caught with the ambient flag removed.
+- **Not seen on the display.** The line's position (y 438, below the buttons) is from the layout code only.

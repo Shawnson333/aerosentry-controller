@@ -18,6 +18,7 @@ static lv_obj_t* statusLabel = nullptr;
 static lv_obj_t* toEngineLabel = nullptr;
 static lv_obj_t* fromEngineLabel = nullptr;
 static lv_obj_t* outputLabel = nullptr;
+static lv_obj_t* extrasLabel = nullptr;  // ambient, chamber, vent (8DI-8RO, link version 2)
 static lv_obj_t* btnPurge = nullptr;
 static lv_obj_t* btnDryer = nullptr;
 static lv_obj_t* btnRecharge = nullptr;
@@ -111,6 +112,13 @@ void uiShowMain() {
         lv_obj_set_style_text_color(outputLabel, lv_color_hex(UI_TEXT_COLOR), 0);
         lv_obj_set_style_text_font(outputLabel, &lv_font_montserrat_20, 0);
 
+        extrasLabel = lv_label_create(mainScreen);
+        lv_label_set_text(extrasLabel, "");
+        lv_obj_align(extrasLabel, LV_ALIGN_TOP_MID, 0, 438);
+        lv_obj_set_style_text_color(extrasLabel, lv_color_hex(UI_TEXT_COLOR), 0);
+        lv_obj_set_style_text_font(extrasLabel, &lv_font_montserrat_20, 0);
+        lv_obj_add_flag(extrasLabel, LV_OBJ_FLAG_HIDDEN);
+
         int16_t btnW = 230, btnH = 100, gap = 20;
         int16_t startX = (DISPLAY_WIDTH - (btnW * 3 + gap * 2)) / 2;
 
@@ -182,6 +190,32 @@ void uiUpdateOutputs(bool pumpOn, bool heaterOn, bool fanOn, bool valvesOpen, fl
                  valvesOpen ? "VENT" : "closed");
     }
     lv_label_set_text(outputLabel, buf);
+}
+
+/* One line under the buttons: only the readings the controller reported valid. Hidden when there are
+   none (the 4.3 single board has none). The vent reading is on the sensor's own scale. */
+void uiUpdateExtras(const PanelStatus& st) {
+    if (extrasLabel == nullptr) return;
+    char buf[96];
+    size_t used = 0;
+    buf[0] = '\0';
+    if (st.ambientOk) {
+        used += snprintf(buf + used, sizeof(buf) - used, "Ambient %.0f %%  %.0f F", st.ambientRH,
+                         st.ambientC * 9.0f / 5.0f + 32.0f);
+    }
+    if (st.chamberOk && used < sizeof(buf)) {
+        used += snprintf(buf + used, sizeof(buf) - used, "%sChamber %.0f F", used ? "     " : "", st.chamberF);
+    }
+    if (st.ventOk && used < sizeof(buf)) {
+        used += snprintf(buf + used, sizeof(buf) - used, "%sVent %.1f Pa", used ? "     " : "", st.ventPa);
+    }
+    if (used == 0) {
+        lv_obj_add_flag(extrasLabel, LV_OBJ_FLAG_HIDDEN);
+        return;
+    }
+    lv_label_set_text(extrasLabel, buf);
+    lv_obj_align(extrasLabel, LV_ALIGN_TOP_MID, 0, 438);
+    lv_obj_clear_flag(extrasLabel, LV_OBJ_FLAG_HIDDEN);
 }
 
 void uiUpdateSensors(float toRH, float fromRH, bool toValid, bool fromValid) {

@@ -66,6 +66,9 @@ void uiUpdateDateTime(const char *text);
 
 /* Update sensor values shown on the Main screen. Invalid readings display "--". */
 void uiUpdateSensors(float toRH, float fromRH, bool toValid, bool fromValid);
+/* Ambient, chamber and vent line (link version 2); hidden when none is valid. */
+struct PanelStatus;
+void uiUpdateExtras(const PanelStatus& st);
 
 /* Show which mapped relays the cycle logic is commanding. */
 void uiUpdateOutputs(bool pumpOn, bool heaterOn, bool fanOn, bool valvesOpen, float chipC);

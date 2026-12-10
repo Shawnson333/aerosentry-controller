@@ -50,6 +50,7 @@ SOURCES_8DI8RO = [
     "src/panel_direct.cpp",
     "src/panel_server.cpp",
     "src/panel_power.cpp",
+    "src/panel_client.cpp",
     "test/host/fakes.cpp",
     "test/host/fakes_8di8ro.cpp",
     "test/host/test_8di8ro.cpp",

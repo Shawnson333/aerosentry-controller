@@ -30,6 +30,19 @@ void panelUpdate() {
     status.fromShownRH = NAN;
     status.toShownOk = probeDisplayRH(Probe::TO_ENGINE, status.toShownRH);
     status.fromShownOk = probeDisplayRH(Probe::FROM_ENGINE, status.fromShownRH);
+#ifdef AEROSENTRY_BOARD_8DI8RO
+    status.ambientOk = ambientReady();
+    status.ambientRH = status.ambientOk ? sensors.ambientRH : NAN;
+    status.ambientC = status.ambientOk ? sensors.ambientTemp : NAN;
+    status.chamberOk = chamberReady();
+    status.chamberF = status.chamberOk ? sensors.chamberTemp * 9.0f / 5.0f + 32.0f : NAN;
+    status.ventOk = pressureReady();
+    status.ventPa = status.ventOk ? sensors.ventPressureRaw / 10.0f : NAN;
+#else
+    // The 4.3 single board keeps its screen as it was: no ambient sensor, vent in raw counts.
+    status.ambientOk = status.chamberOk = status.ventOk = false;
+    status.ambientRH = status.ambientC = status.chamberF = status.ventPa = NAN;
+#endif
     status.config = stateMachine.config;
     snprintf(status.statusText, sizeof(status.statusText), "%s", stateMachine.statusText());
     systemClockFormat(status.clockText, sizeof(status.clockText));

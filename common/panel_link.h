@@ -20,7 +20,7 @@
 #include <stdint.h>
 #include <stddef.h>
 
-#define PANEL_LINK_VERSION      1
+#define PANEL_LINK_VERSION      2   // 2 (2026-12-10): STATUS carries ambient, chamber and vent Pa
 #define PANEL_LINK_MAX_PAYLOAD  768
 #define PANEL_LINK_HEADER       6     // version, type, seq, length
 #define PANEL_LINK_MAX_BODY     (PANEL_LINK_HEADER + PANEL_LINK_MAX_PAYLOAD + 2)
@@ -76,6 +76,9 @@ enum PanelResult : uint8_t {
 #define PANEL_ST_CHIP_OK        0x0200
 #define PANEL_ST_AUTO_RECHARGE  0x0400  // the setting, not an armed cycle
 #define PANEL_ST_VERSION_BAD    0x0800  // the request's version did not match: only STOP was acted on
+#define PANEL_ST_AMBIENT_OK     0x1000  // version 2: ambientRhCenti / ambientCTimes10 valid (8DI-8RO)
+#define PANEL_ST_CHAMBER_OK     0x2000  // version 2: chamberFTimes10 valid
+#define PANEL_ST_VENT_OK        0x4000  // version 2: ventDeciPa valid (8DI-8RO, 0.1 Pa on the sensor's datasheet scale)
 
 #pragma pack(push, 1)
 struct PanelPollMsg {
@@ -111,6 +114,10 @@ struct PanelStatusMsg {
     uint16_t lastCmdId;
     uint8_t lastResult;       // PanelResult
     uint16_t eventId;         // newest stop message id, 0 = none yet
+    int16_t ambientRhCenti;   // version 2, with PANEL_ST_AMBIENT_OK
+    int16_t ambientCTimes10;
+    int16_t chamberFTimes10;  // version 2, with PANEL_ST_CHAMBER_OK
+    int32_t ventDeciPa;       // version 2, with PANEL_ST_VENT_OK
     char clockText[24];
     char statusText[80];
     char lastReason[80];      // refusal text for lastCmdId

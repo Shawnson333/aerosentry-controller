@@ -166,6 +166,13 @@ void PanelClient::applyStatus(const PanelStatusMsg& m) {
     _status.toShownRH = _status.toShownOk ? m.toRhCenti / 100.0f : NAN;
     _status.fromShownRH = _status.fromShownOk ? m.fromRhCenti / 100.0f : NAN;
     _status.chipC = (m.flags & PANEL_ST_CHIP_OK) ? m.chipCTimes10 / 10.0f : NAN;
+    _status.ambientOk = (m.flags & PANEL_ST_AMBIENT_OK) != 0;
+    _status.ambientRH = _status.ambientOk ? m.ambientRhCenti / 100.0f : NAN;
+    _status.ambientC = _status.ambientOk ? m.ambientCTimes10 / 10.0f : NAN;
+    _status.chamberOk = (m.flags & PANEL_ST_CHAMBER_OK) != 0;
+    _status.chamberF = _status.chamberOk ? m.chamberFTimes10 / 10.0f : NAN;
+    _status.ventOk = (m.flags & PANEL_ST_VENT_OK) != 0;
+    _status.ventPa = _status.ventOk ? m.ventDeciPa / 10.0f : NAN;
     if (!_configOverride) {
         _status.config.dryerOnMinutes = m.onMinutes;
         _status.config.dryerOffHours = m.offHours;
@@ -187,6 +194,8 @@ void PanelClient::refreshStatus() {
         _status.toShownRH = NAN;
         _status.fromShownRH = NAN;
         _status.chipC = NAN;
+        _status.ambientOk = _status.chamberOk = _status.ventOk = false;
+        _status.ambientRH = _status.ambientC = _status.chamberF = _status.ventPa = NAN;
     } else if (_versionBad) {
         panelLinkCopyText(_status.statusText, sizeof(_status.statusText), VERSION_BAD);
     }

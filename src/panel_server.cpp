@@ -95,6 +95,9 @@ static void sendStatus(uint16_t seq, bool versionBad) {
     if (st.chipC == st.chipC) f |= PANEL_ST_CHIP_OK;
     if (st.config.allowAutoRecharge) f |= PANEL_ST_AUTO_RECHARGE;
     if (versionBad) f |= PANEL_ST_VERSION_BAD;
+    if (st.ambientOk) f |= PANEL_ST_AMBIENT_OK;
+    if (st.chamberOk) f |= PANEL_ST_CHAMBER_OK;
+    if (st.ventOk) f |= PANEL_ST_VENT_OK;
     m.flags = f;
     m.mode = (uint8_t)st.mode;
     m.onMinutes = st.config.dryerOnMinutes;
@@ -107,6 +110,10 @@ static void sendStatus(uint16_t seq, bool versionBad) {
     m.lastCmdId = lastCmdId;
     m.lastResult = lastResult;
     m.eventId = eventId;
+    m.ambientRhCenti = centi(st.ambientOk, st.ambientRH);
+    m.ambientCTimes10 = st.ambientOk ? (int16_t)lroundf(st.ambientC * 10.0f) : (int16_t)0;
+    m.chamberFTimes10 = st.chamberOk ? (int16_t)lroundf(st.chamberF * 10.0f) : (int16_t)0;
+    m.ventDeciPa = st.ventOk ? (int32_t)lroundf(st.ventPa * 10.0f) : 0;
     panelLinkCopyText(m.clockText, sizeof(m.clockText), st.clockText);
     panelLinkCopyText(m.statusText, sizeof(m.statusText), st.statusText);
     panelLinkCopyText(m.lastReason, sizeof(m.lastReason), lastReason);

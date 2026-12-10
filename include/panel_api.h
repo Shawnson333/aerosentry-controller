@@ -32,6 +32,10 @@ struct PanelStatus {
     float chipC;                // NaN when there is no reading
     bool toShownOk, fromShownOk;
     float toShownRH, fromShownRH;  // smoothed values for the user screen
+    bool ambientOk, chamberOk, ventOk;  // 8DI-8RO (link version 2); never set on the 4.3 single board
+    float ambientRH, ambientC;
+    float chamberF;
+    float ventPa;               // the vent sensor's datasheet scale (about 3.1x low, PROJECT_NOTES 2026-12-09)
     ModeConfig config;          // the controller's settings
     char statusText[80];
     char clockText[24];

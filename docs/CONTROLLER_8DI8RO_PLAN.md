@@ -1,6 +1,11 @@
 # Step 4: controller build on the 8DI-8RO (agreed by the user 2026-12-10)
 
 User decisions of 2026-12-10 are marked **[user]**. Numbers marked *proposed* are mine, unverified.
+
+**Status 2026-12-10:** sections 1-9 built and host-tested (commits 5d01d52 .. the panel fields commit; PROJECT_NOTES
+2026-12-10). Nothing flashed. Left: section 10's last steps on hardware (each on the user's word), and the docs.
+Order as built: RTC refactor, median vent, end rule + 16 h, sensors split (refactor), 8DI-8RO build + host build,
+panel fields (link version 2).
 Follows docs/RS485_PANEL_LINK.md section 9 step 4. The link bench test (step 3) passed on 2026-12-10.
 
 ## 1. Shape of the build

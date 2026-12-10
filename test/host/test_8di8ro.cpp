@@ -31,6 +31,8 @@
 #include "panel_link.h"
 #include "panel_server.h"
 #include "panel_power.h"
+#include "panel_client.h"
+#include "panel_api.h"
 #include "host_8di8ro.h"
 
 extern bool hostBeadsWet;
@@ -44,6 +46,7 @@ struct Plant8 {
     float flowPa = 30.0f;          // rise with the pump and both valves on (old pulses: 11-37 on this scale)
     bool valveStuck = false;
     bool panelOn = true;           // the panel polls every PANEL_POLL_MS
+    bool useClient = false;        // the polls come from a real PanelClient that decodes the replies
     uint32_t nextPollMs = 0;
     uint32_t hotSince = 0;
     std::function<void(Plant8&)> model;  // per-test humidity model, called every step
@@ -75,7 +78,10 @@ static void invariant(bool ok, const char* what) {
     printf("  FAIL [%s] invariant at %lu ms: %s\n", currentTest, (unsigned long)hostNowMs, what);
 }
 
-static void discardReplies(const uint8_t*, size_t) {}
+static PanelClient client;
+static std::vector<uint8_t> toController, toPanel;  // the RS485 pair, one buffer per direction
+static void clientWrite(const uint8_t* data, size_t length) { toController.insert(toController.end(), data, data + length); }
+static void serverWrite(const uint8_t* data, size_t length) { toPanel.insert(toPanel.end(), data, data + length); }
 
 static void sendPoll() {
     PanelPollMsg poll = {};
@@ -101,10 +107,17 @@ static void step(Plant8& p, uint32_t dt) {
     hostBoard.chamberC = (p.chamberF - 32.0f) * 5.0f / 9.0f;
     const bool flowing = pumpRelay() && valvesRelay() && !p.valveStuck;
     hostBoard.pressurePa = p.idlePa + (flowing ? p.flowPa : 0.0f) + (float)((hostNowMs / 200) % 5) * 0.1f - 0.2f;
-    if (p.panelOn && (int32_t)(hostNowMs - p.nextPollMs) >= 0) {
+    if (p.useClient) {
+        client.update();
+        std::vector<uint8_t> req;
+        req.swap(toController);
+        if (!req.empty()) panelServerFeed(req.data(), req.size());
+        if (!toPanel.empty()) client.feed(toPanel.data(), toPanel.size());
+    } else if (p.panelOn && (int32_t)(hostNowMs - p.nextPollMs) >= 0) {
         sendPoll();
         p.nextPollMs = hostNowMs + PANEL_POLL_MS;
     }
+    toPanel.clear();
     // One loop() pass, as in controller_main.cpp.
     const uint32_t delayBefore = hostDelayMs;
     sensorsUpdate();
@@ -180,7 +193,11 @@ static void reset(const char* name) {
     sensorsBegin();
     probeCareBegin();
     stateMachine.begin();
-    panelServerBegin(discardReplies);
+    panelServerBegin(serverWrite);
+    toController.clear();
+    toPanel.clear();
+    client = PanelClient();
+    client.begin(clientWrite, 50000);
     panelPowerBegin();
     maxPassDelayMs = 0;
     if (!skipping) printf("%s\n", name);
@@ -400,6 +417,27 @@ static void testPcf85063() {
     EXPECT(rtcChipWrite(when) && (hostBoard.pcf[0x00] & 0x30) == 0, "write left STOP or the reset bit set");
 }
 
+static void testPanelGetsNewFields() {
+    reset("8DI-8RO panel shows ambient, chamber and vent Pa (link version 2); greyed when the readings go");
+    Plant8 p;
+    p.useClient = true;
+    hostBoard.sht[2].rh = 55.5f;
+    hostBoard.sht[2].tempC = 18.0f;
+    p.idlePa = 12.3f;
+    runFor(p, 5000);
+    const PanelStatus& st = client.status();
+    EXPECT(client.linkUp(), "client link not up");
+    EXPECT(PANEL_LINK_VERSION == 2, "link version %d", PANEL_LINK_VERSION);
+    EXPECT(st.ambientOk && fabsf(st.ambientRH - 55.5f) < 0.1f && fabsf(st.ambientC - 18.0f) < 0.11f,
+           "ambient %d %.2f%% %.2fC", (int)st.ambientOk, st.ambientRH, st.ambientC);
+    EXPECT(st.chamberOk && fabsf(st.chamberF - 70.0f) < 0.6f, "chamber %d %.1fF", (int)st.chamberOk, st.chamberF);
+    EXPECT(st.ventOk && fabsf(st.ventPa - 12.3f) < 0.4f, "vent %d %.2f Pa", (int)st.ventOk, st.ventPa);
+    hostBoard.muxPresent = false;
+    runFor(p, 5000);
+    EXPECT(!st.ambientOk && !st.chamberOk && !st.ventOk, "stale readings still shown as valid (%d %d %d)",
+           (int)st.ambientOk, (int)st.chamberOk, (int)st.ventOk);
+}
+
 int main(int argc, char** argv) {
     setvbuf(stdout, nullptr, _IONBF, 0);
     for (int i = 1; i < argc; ++i) {
@@ -414,6 +452,7 @@ int main(int argc, char** argv) {
     testProbeDryingLocal();
     testPcf85063();
     testPanelPowerReset();
+    testPanelGetsNewFields();
     testVentBlockedPa();
     testValveStuckPa();
     testRechargeCompletes8();
