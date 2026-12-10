@@ -7,6 +7,7 @@
 
 #include "ui.h"
 #include "lvgl_v8_port.h"
+#include "panel_api.h"
 
 void uiBegin() {
     uiShowLogo();
@@ -17,15 +18,42 @@ void uiLoop() {
     lvgl_port_loop();
 }
 
-void uiHandleStartResult(Command cmd) {
-    const char* block = stateMachine.startBlockReason(cmd);
-    if (block == nullptr && stateMachine.command(cmd)) {
-        uiShowMain();
-        return;
+void uiService() {
+    const PanelStatus& st = panelStatus();
+    static uint32_t lastUiTick = 0;
+    if (millis() - lastUiTick >= 1000UL) {
+        uiUpdateDateTime(st.clockText);
+        uiUpdateStatus(st.statusText);
+        uiUpdateSensors(st.toShownRH, st.fromShownRH, st.toShownOk, st.fromShownOk);
+        uiUpdateOutputs(st.pumpOn, st.heaterOn, st.fanOn, st.valveOpen, st.chipC);
+        if (uiAdminVisible()) uiUpdateAdmin();
+        if (uiRelayTestVisible()) uiUpdateRelayTest();
+        lastUiTick = millis();
     }
-    uiShowWarning(block != nullptr ? block : "Unable to start cycle.",
-                  [](lv_event_t*) { uiShowMain(); },
-                  "OK");
+
+    static SystemMode lastMode = SystemMode::IDLE;
+    if (st.mode != lastMode) {
+        uiUpdateMode(st.mode);
+        uiSetRunning(st.running);
+        uiUpdateStatus(st.statusText);
+        uiUpdateOutputs(st.pumpOn, st.heaterOn, st.fanOn, st.valveOpen, st.chipC);
+        lastMode = st.mode;
+    }
+
+    const char* stopMessage = panelTakeStopMessage();
+    if (stopMessage != nullptr) {
+        uiShowWarning(stopMessage, [](lv_event_t*) { uiShowMain(); }, "OK");
+    }
+}
+
+void uiHandleStartResult(Command cmd) {
+    panelStart(cmd, [](bool accepted, const char* reason) {
+        if (accepted) {
+            uiShowMain();
+            return;
+        }
+        uiShowWarning(reason, [](lv_event_t*) { uiShowMain(); }, "OK");
+    });
 }
 
 /* Recharge safety text (user wording 2026-11-24). The old "Disconnect both

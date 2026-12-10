@@ -139,6 +139,7 @@ void systemClockCommit() {}
 void systemClockAdjust(ClockField, int) {}
 int systemClockGet(ClockField) { return 0; }
 void systemClockFormat(char *buffer, size_t size) { snprintf(buffer, size, "--"); }
+uint32_t mainLoopMaxMs() { return 0; }  // main.cpp on the board
 
 SystemMode hostSavedRunMode = SystemMode::IDLE;
 int hostRunStateWrites = 0;

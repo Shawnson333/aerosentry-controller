@@ -6,50 +6,56 @@
    ======================================================================== */
 
 #include "ui.h"
+#include "panel_api.h"
 
 static lv_obj_t* autoScreen = nullptr;
 static lv_obj_t* targetLabel = nullptr;
 static lv_obj_t* autoRechargeCheck = nullptr;
 
-/* The target lives in stateMachine.config (a remote start can change it), so the label is filled from
+/* The target lives in the controller (panelStatus().config; a remote start can change it), so the label is filled from
    it every time the screen is shown and after every change (2026-12-09). */
 static void refreshValues() {
     if (targetLabel == nullptr) return;
     char buf[16];
-    snprintf(buf, sizeof(buf), "%d %%", (int)stateMachine.config.dryerTargetRH);
+    snprintf(buf, sizeof(buf), "%d %%", (int)panelStatus().config.dryerTargetRH);
     lv_label_set_text(targetLabel, buf);
 }
 
 static void cbAutoRechargeCheck(lv_event_t* e) {
     (void)e;
     if (autoRechargeCheck) {
-        stateMachine.config.allowAutoRecharge =
-            lv_obj_get_state(autoRechargeCheck) & LV_STATE_CHECKED;
+        ModeConfig c = panelStatus().config;
+        c.allowAutoRecharge = lv_obj_get_state(autoRechargeCheck) & LV_STATE_CHECKED;
+        panelSetConfig(c);
     }
 }
 
 static void cbPlusTarget(lv_event_t* e) {
     (void)e;
-    if (stateMachine.config.dryerTargetRH < 30) stateMachine.config.dryerTargetRH++;
+    ModeConfig c = panelStatus().config;
+    if (c.dryerTargetRH < 30) c.dryerTargetRH++;
+    panelSetConfig(c);
     refreshValues();
 }
 
 static void cbMinusTarget(lv_event_t* e) {
     (void)e;
-    if (stateMachine.config.dryerTargetRH > 15) stateMachine.config.dryerTargetRH--;
+    ModeConfig c = panelStatus().config;
+    if (c.dryerTargetRH > 15) c.dryerTargetRH--;
+    panelSetConfig(c);
     refreshValues();
 }
 
 static void cbStartAuto(lv_event_t* e) {
     (void)e;
-    if (stateMachine.beadsWet()) {
+    if (panelStatus().beadsWet) {
         uiShowChoice(uiRechargeFirstText(),
                      [](lv_event_t*) { uiHandleStartResult(Command::START_DRYER_AUTO); },
                      "Recharge, then Dryer",
                      [](lv_event_t*) { uiShowAutoCycle(); }, "Back");
         return;
     }
-    if (!stateMachine.config.allowAutoRecharge) {
+    if (!panelStatus().config.allowAutoRecharge) {
         uiHandleStartResult(Command::START_DRYER_AUTO);
         return;
     }
@@ -124,7 +130,7 @@ void uiShowAutoCycle() {
         lv_obj_set_style_text_color(autoRechargeCheck, lv_color_hex(UI_TEXT_COLOR), 0);
         lv_obj_set_style_text_font(autoRechargeCheck, &lv_font_montserrat_20, 0);
         lv_obj_add_event_cb(autoRechargeCheck, cbAutoRechargeCheck, LV_EVENT_VALUE_CHANGED, nullptr);
-        if (stateMachine.config.allowAutoRecharge) {
+        if (panelStatus().config.allowAutoRecharge) {
             lv_obj_add_state(autoRechargeCheck, LV_STATE_CHECKED);
         } else {
             lv_obj_clear_state(autoRechargeCheck, LV_STATE_CHECKED);
@@ -159,7 +165,7 @@ void uiShowAutoCycle() {
     // The Manual Dryer screen has its own copy of this checkbox, so show the
     // current settings every time, not only when the screen is first built.
     refreshValues();
-    if (stateMachine.config.allowAutoRecharge) {
+    if (panelStatus().config.allowAutoRecharge) {
         lv_obj_add_state(autoRechargeCheck, LV_STATE_CHECKED);
     } else {
         lv_obj_clear_state(autoRechargeCheck, LV_STATE_CHECKED);

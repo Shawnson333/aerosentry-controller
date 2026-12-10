@@ -2,6 +2,7 @@
 
 #include "ui.h"
 #include "display.h"
+#include "panel_api.h"
 #include "logo_img.h"
 
 static lv_obj_t* logoScreen = nullptr;
@@ -48,7 +49,7 @@ void uiLogoTick() {
         return;
     }
     if (uiWarningActive()) return;  // a message is waiting for OK; never cover it
-    if (stateMachine.isRunning()) return;
+    if (panelStatus().running) return;
     if (millis() < 20000UL) return;
     const uint32_t touched = displayLastTouchMs();
     const uint32_t idleFor = millis() - (touched == 0 ? 0 : touched);

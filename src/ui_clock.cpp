@@ -1,6 +1,6 @@
 /* Clock/date adjustment screen for the DS3231M and fallback system clock. */
 #include "ui.h"
-#include "system_clock.h"
+#include "panel_api.h"
 
 static lv_obj_t* clockScreen = nullptr;
 static lv_obj_t* valueLabels[5] = {};
@@ -14,9 +14,9 @@ static void refreshClockValues() {
     for (int i = 0; i < 5; ++i) {
         char text[8];
         if (fields[i] == ClockField::YEAR) {
-            snprintf(text, sizeof(text), "%04d", systemClockGet(fields[i]));
+            snprintf(text, sizeof(text), "%04d", panelClockGet(fields[i]));
         } else {
-            snprintf(text, sizeof(text), "%02d", systemClockGet(fields[i]));
+            snprintf(text, sizeof(text), "%02d", panelClockGet(fields[i]));
         }
         lv_label_set_text(valueLabels[i], text);
     }
@@ -26,13 +26,13 @@ static void cbAdjust(lv_event_t* e) {
     const uintptr_t code = (uintptr_t)lv_event_get_user_data(e);
     const int fieldIndex = (int)(code / 2);
     const int delta = (code % 2 == 0) ? -1 : 1;
-    systemClockAdjust(fields[fieldIndex], delta);
+    panelClockAdjust(fields[fieldIndex], delta);
     refreshClockValues();
 }
 
 static void cbDone(lv_event_t* e) {
     (void)e;
-    systemClockCommit(); // Also initializes a new RTC when no +/- adjustment was needed.
+    panelClockCommit(); // Also initializes a new RTC when no +/- adjustment was needed.
     uiShowMain();
 }
 

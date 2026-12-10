@@ -7,6 +7,7 @@
 
 #include "ui.h"
 #include "config.h"
+#include "panel_api.h"
 
 static lv_obj_t* mainScreen = nullptr;
 static lv_obj_t* titleLabel = nullptr;
@@ -127,7 +128,7 @@ void uiShowMain() {
 
     lv_scr_load(mainScreen);
     lv_obj_clear_flag(mainScreen, LV_OBJ_FLAG_HIDDEN);
-    uiSetRunning(stateMachine.isRunning());
+    uiSetRunning(panelStatus().running);
 }
 
 void uiSetRunning(bool running) {
@@ -229,7 +230,7 @@ static void cbPurge(lv_event_t* e) {
 
 static void cbDryer(lv_event_t* e) {
     (void)e;
-    if (stateMachine.purgeRecent()) {
+    if (panelStatus().purgeRecent) {
         promptDryer();
         return;
     }
@@ -247,7 +248,7 @@ static void cbRecharge(lv_event_t* e) {
 
 static void cbStop(lv_event_t* e) {
     (void)e;
-    stateMachine.command(Command::STOP);
+    panelStop();
     uiShowMain();
 }
 

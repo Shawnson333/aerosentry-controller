@@ -1,0 +1,165 @@
+/* Panel API answered directly by the controller on the same chip (single-board
+   firmware and the host sim). See include/panel_api.h. The bodies are the code
+   the screens used to run themselves; nothing here changes behavior. */
+
+#include "panel_api.h"
+#include "sensors.h"
+#include "relay.h"
+#include "logging.h"
+#include "probe_care.h"
+#include "run_state.h"
+#include <math.h>
+#include <time.h>
+
+uint32_t mainLoopMaxMs();  // main.cpp
+
+static PanelStatus status = {};
+
+void panelUpdate() {
+    status.mode = stateMachine.mode();
+    status.running = stateMachine.isRunning();
+    status.pumpOn = stateMachine.pumpOn();
+    status.heaterOn = stateMachine.heaterOn();
+    status.fanOn = stateMachine.fanOn();
+    status.valveOpen = stateMachine.valveOpen();
+    status.beadsWet = stateMachine.beadsWet();
+    status.purgeRecent = stateMachine.purgeRecent();
+    status.chipC = stateMachine.chipTempC();
+    // R5: the user screen shows smoothed values from clean readings only.
+    status.toShownRH = NAN;
+    status.fromShownRH = NAN;
+    status.toShownOk = probeDisplayRH(Probe::TO_ENGINE, status.toShownRH);
+    status.fromShownOk = probeDisplayRH(Probe::FROM_ENGINE, status.fromShownRH);
+    status.config = stateMachine.config;
+    snprintf(status.statusText, sizeof(status.statusText), "%s", stateMachine.statusText());
+    systemClockFormat(status.clockText, sizeof(status.clockText));
+}
+
+const PanelStatus& panelStatus() { return status; }
+
+const char* panelTakeStopMessage() { return stateMachine.takeStopMessage(); }
+
+void panelStart(Command cmd, PanelResultFn onResult) {
+    const char* block = stateMachine.startBlockReason(cmd);
+    const bool accepted = block == nullptr && stateMachine.command(cmd);
+    if (onResult != nullptr) {
+        onResult(accepted, accepted ? nullptr : (block != nullptr ? block : "Unable to start cycle."));
+    }
+}
+
+void panelStop() { stateMachine.command(Command::STOP); }
+
+void panelSetConfig(const ModeConfig& config) {
+    stateMachine.config = config;
+    status.config = config;
+}
+
+/* Bench tests only (user, 2026-12-03): ends whatever is running at once, with
+   no cool down and no message. Logged as S22 ADMIN_STOP. */
+void panelEndCycle() {
+    Serial.println(F("Admin: End cycle pressed"));
+    stateMachine.command(Command::STOP_ADMIN);
+}
+
+/* Bench tests only (user, 2026-12-03): clears the desiccant lock so a dryer can
+   start without a full recharge first. Idle only; logged. */
+bool panelClearLock() {
+    if (stateMachine.isRunning()) {
+        Serial.println(F("Admin: Clear lock refused, a cycle is running"));
+        return false;
+    }
+    Serial.println(F("Admin: Clear lock pressed"));
+    runStateSetBeadsWet(false);
+    return true;
+}
+
+void panelDryProbe(PanelProbe probe) {
+    probeDry(probe == PanelProbe::TO_ENGINE ? Probe::TO_ENGINE : Probe::FROM_ENGINE, PROBE_DRY_PULSES,
+             "admin button");
+}
+
+int panelClockGet(ClockField field) { return systemClockGet(field); }
+void panelClockAdjust(ClockField field, int delta) { systemClockAdjust(field, delta); }
+void panelClockCommit() { systemClockCommit(); }
+
+void panelDiag(PanelDiag& d) {
+    auto reading = [](char* buf, size_t size, bool valid, float value, const char* unit) {
+        if (valid) snprintf(buf, size, "%.0f%s", value, unit);
+        else snprintf(buf, size, "--");
+    };
+    reading(d.chamber, sizeof(d.chamber), chamberReady(), sensors.chamberTemp * 9.0f / 5.0f + 32.0f, "F");
+    // Raw probe readings (not the smoothed user display) with heater state.
+    probeStateText(Probe::TO_ENGINE, d.toProbe, sizeof(d.toProbe));
+    probeStateText(Probe::FROM_ENGINE, d.fromProbe, sizeof(d.fromProbe));
+
+    // Commanded state, not a register read: reads at the relay address are
+    // corrupted by the CH422G on this bus (see relay.cpp).
+    const uint8_t port0 = relay.commandedPort0();
+    snprintf(d.relays, sizeof(d.relays), "offline");
+    if (relay.isReady()) {
+        snprintf(d.relays, sizeof(d.relays),
+                 "K1 %s  K2 %s  K3 %s  K4 %s  K5 %s  K6 %s  K7 %s  K8 %s",
+                 (port0 & 0x01) ? "ON" : "off",
+                 (port0 & 0x02) ? "ON" : "off",
+                 (port0 & 0x04) ? "ON" : "off",
+                 (port0 & 0x08) ? "ON" : "off",
+                 (port0 & 0x10) ? "ON" : "off",
+                 (port0 & 0x20) ? "ON" : "off",
+                 (port0 & 0x40) ? "ON" : "off",
+                 (port0 & 0x80) ? "ON" : "off");
+    }
+
+    snprintf(d.purge, sizeof(d.purge), "none since power-up");
+    if (stateMachine.hasPurgeRecord()) {
+        const uint32_t minutes = stateMachine.purgeAgeMs() / 60000UL;
+        snprintf(d.purge, sizeof(d.purge), "%lu min ago", (unsigned long)minutes);
+    }
+
+    snprintf(d.chip, sizeof(d.chip), "--");
+    const float chip = stateMachine.chipTempC();
+    if (chip == chip) snprintf(d.chip, sizeof(d.chip), "%.0fC", chip);
+
+    snprintf(d.pressure, sizeof(d.pressure), "--");
+    snprintf(d.pressureRef, sizeof(d.pressureRef), "--");
+    if (pressureReady()) {
+        snprintf(d.pressure, sizeof(d.pressure), "%ld raw", (long)sensors.ventPressureRaw);
+        int32_t lastStep = 0;
+        if (stateMachine.ventBaselineValid() && stateMachine.ventLastStep(lastStep)) {
+            snprintf(d.pressureRef, sizeof(d.pressureRef), "ref %ld last step %ld %s",
+                     (long)stateMachine.ventBaseline(), (long)lastStep,
+                     lastStep >= VENT_PRESSURE_BLOCKED_STEP ? "BLOCKED"
+                     : (lastStep >= VENT_PRESSURE_MIN_STEP ? "OK" : "NO FLOW"));
+        } else {
+            snprintf(d.pressureRef, sizeof(d.pressureRef), "no pulse yet, %lu pump-off readings",
+                     (unsigned long)stateMachine.ventAmbientCount());
+        }
+    } else {
+        snprintf(d.pressure, sizeof(d.pressure), "no sensor");
+        snprintf(d.pressureRef, sizeof(d.pressureRef), "n/a");
+    }
+
+    // Last stops, newest first: "S09 VALVE_SUSPECT, Recharge, 11/24 14:02".
+    snprintf(d.stops, sizeof(d.stops), "none since power-up");
+    StopEvent events[3];
+    const uint8_t eventCount = logger.recentStops(events, 3);
+    size_t used = 0;
+    for (uint8_t i = 0; i < eventCount && used < sizeof(d.stops); ++i) {
+        const time_t when = (time_t)events[i].epoch;
+        struct tm local = {};
+        localtime_r(&when, &local);
+        const int written = snprintf(d.stops + used, sizeof(d.stops) - used,
+                                     "%sS%02u %s, %s, %02d/%02d %02d:%02d",
+                                     i == 0 ? "" : "\n            ",
+                                     events[i].code, stopReasonName((StopReason)events[i].code),
+                                     systemModeName((SystemMode)events[i].mode),
+                                     local.tm_mon + 1, local.tm_mday, local.tm_hour, local.tm_min);
+        if (written < 0) break;
+        used += (size_t)written;
+    }
+
+    d.goodPulses = stateMachine.ventGoodPulses();
+    d.badPulses = stateMachine.ventBadPulses();
+    d.beadsWet = runStateBeadsWet();
+    snprintf(d.firmware, sizeof(d.firmware), "%s", FIRMWARE_VERSION);
+    d.loopMaxMs = mainLoopMaxMs();
+}

@@ -5,6 +5,7 @@
    ======================================================================== */
 
 #include "ui.h"
+#include "panel_api.h"
 
 // Forward declaration
 void uiShowAutoCycle();
@@ -14,16 +15,16 @@ static lv_obj_t* onTimeLabel = nullptr;
 static lv_obj_t* offTimeLabel = nullptr;
 static lv_obj_t* autoRechargeCheck = nullptr;
 
-/* The settings live in stateMachine.config (a remote start can change them), so the labels are
+/* The settings live in the controller (panelStatus().config; a remote start can change them), so the labels are
    filled from it every time the screen is shown and after every change (2026-12-09). */
 static void refreshValues() {
     char buf[16];
     if (onTimeLabel) {
-        snprintf(buf, sizeof(buf), "%d min", (int)stateMachine.config.dryerOnMinutes);
+        snprintf(buf, sizeof(buf), "%d min", (int)panelStatus().config.dryerOnMinutes);
         lv_label_set_text(onTimeLabel, buf);
     }
     if (offTimeLabel) {
-        snprintf(buf, sizeof(buf), "%d hr", (int)stateMachine.config.dryerOffHours);
+        snprintf(buf, sizeof(buf), "%d hr", (int)panelStatus().config.dryerOffHours);
         lv_label_set_text(offTimeLabel, buf);
     }
 }
@@ -31,32 +32,41 @@ static void refreshValues() {
 static void cbAutoRechargeCheck(lv_event_t* e) {
     (void)e;
     if (autoRechargeCheck) {
-        stateMachine.config.allowAutoRecharge =
-            lv_obj_get_state(autoRechargeCheck) & LV_STATE_CHECKED;
+        ModeConfig c = panelStatus().config;
+        c.allowAutoRecharge = lv_obj_get_state(autoRechargeCheck) & LV_STATE_CHECKED;
+        panelSetConfig(c);
     }
 }
 
 static void cbPlusOn(lv_event_t* e) {
     (void)e;
-    if (stateMachine.config.dryerOnMinutes < 5) stateMachine.config.dryerOnMinutes++;
+    ModeConfig c = panelStatus().config;
+    if (c.dryerOnMinutes < 5) c.dryerOnMinutes++;
+    panelSetConfig(c);
     refreshValues();
 }
 
 static void cbMinusOn(lv_event_t* e) {
     (void)e;
-    if (stateMachine.config.dryerOnMinutes > 1) stateMachine.config.dryerOnMinutes--;
+    ModeConfig c = panelStatus().config;
+    if (c.dryerOnMinutes > 1) c.dryerOnMinutes--;
+    panelSetConfig(c);
     refreshValues();
 }
 
 static void cbPlusOff(lv_event_t* e) {
     (void)e;
-    if (stateMachine.config.dryerOffHours < 3) stateMachine.config.dryerOffHours++;
+    ModeConfig c = panelStatus().config;
+    if (c.dryerOffHours < 3) c.dryerOffHours++;
+    panelSetConfig(c);
     refreshValues();
 }
 
 static void cbMinusOff(lv_event_t* e) {
     (void)e;
-    if (stateMachine.config.dryerOffHours > 1) stateMachine.config.dryerOffHours--;
+    ModeConfig c = panelStatus().config;
+    if (c.dryerOffHours > 1) c.dryerOffHours--;
+    panelSetConfig(c);
     refreshValues();
 }
 
@@ -67,14 +77,14 @@ static void cbAutoCycle(lv_event_t* e) {
 
 static void cbStartDryer(lv_event_t* e) {
     (void)e;
-    if (stateMachine.beadsWet()) {
+    if (panelStatus().beadsWet) {
         uiShowChoice(uiRechargeFirstText(),
                      [](lv_event_t*) { uiHandleStartResult(Command::START_DRYER_MANUAL); },
                      "Recharge, then Dryer",
                      [](lv_event_t*) { uiShowDryerSetup(); }, "Back");
         return;
     }
-    if (!stateMachine.config.allowAutoRecharge) {
+    if (!panelStatus().config.allowAutoRecharge) {
         uiHandleStartResult(Command::START_DRYER_MANUAL);
         return;
     }
@@ -158,7 +168,7 @@ void uiShowDryerSetup() {
         lv_obj_set_style_text_color(autoRechargeCheck, lv_color_hex(UI_TEXT_COLOR), 0);
         lv_obj_set_style_text_font(autoRechargeCheck, &lv_font_montserrat_20, 0);
         lv_obj_add_event_cb(autoRechargeCheck, cbAutoRechargeCheck, LV_EVENT_VALUE_CHANGED, nullptr);
-        if (stateMachine.config.allowAutoRecharge) {
+        if (panelStatus().config.allowAutoRecharge) {
             lv_obj_add_state(autoRechargeCheck, LV_STATE_CHECKED);
         } else {
             lv_obj_clear_state(autoRechargeCheck, LV_STATE_CHECKED);
@@ -205,7 +215,7 @@ void uiShowDryerSetup() {
     // The Auto Cycle screen has its own copy of this checkbox, so show the
     // current settings every time, not only when the screen is first built.
     refreshValues();
-    if (stateMachine.config.allowAutoRecharge) {
+    if (panelStatus().config.allowAutoRecharge) {
         lv_obj_add_state(autoRechargeCheck, LV_STATE_CHECKED);
     } else {
         lv_obj_clear_state(autoRechargeCheck, LV_STATE_CHECKED);

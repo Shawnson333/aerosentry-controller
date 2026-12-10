@@ -13,6 +13,13 @@
 #include <time.h>
 #include <string>
 
+#if defined(_WIN32)
+/* MinGW has localtime_s, not the POSIX localtime_r the firmware uses. */
+static inline struct tm* localtime_r(const time_t* when, struct tm* out) {
+    return localtime_s(out, when) == 0 ? out : nullptr;
+}
+#endif
+
 typedef bool boolean;
 
 extern uint32_t hostNowMs;

@@ -33,6 +33,7 @@
 #include "system_clock.h"
 #include "clock_anchor.h"
 #include "sht_probe.h"
+#include "panel_api.h"
 
 extern std::vector<ProbeHeatRequest> hostHeatRequests;
 extern bool hostBeadsWet;
@@ -756,6 +757,82 @@ static void testAdminEndCycle() {
     EXPECT(m.empty(), "Admin End cycle left a message: %s", m.c_str());
 }
 
+/* ---------- Panel API (include/panel_api.h): what the touch screen can see and do ---------- */
+
+static bool panelResultSeen = false, panelResultAccepted = false;
+static std::string panelResultReason;
+static void panelResult(bool accepted, const char* reason) {
+    panelResultSeen = true;
+    panelResultAccepted = accepted;
+    panelResultReason = reason != nullptr ? reason : "";
+}
+static void panelStartAndWait(Command cmd) {
+    panelResultSeen = false;
+    panelResultReason.clear();
+    panelStart(cmd, panelResult);
+}
+
+static void testPanelStartStopAndRefusal() {
+    reset("Panel API: start accepted, second start refused with its reason, STOP cools a recharge first");
+    Plant p; p.model = dryingModel;
+    runFor(p, 40000);
+    panelUpdate();
+    EXPECT(!panelStatus().running && panelStatus().mode == SystemMode::IDLE, "panel does not show idle");
+    panelStartAndWait(Command::START_RECHARGE);
+    EXPECT(panelResultSeen && panelResultAccepted, "recharge start not accepted through the panel");
+    EXPECT(panelResultReason.empty(), "accepted start carried a reason: %s", panelResultReason.c_str());
+    runFor(p, 500);
+    panelUpdate();
+    EXPECT(panelStatus().running && panelStatus().mode == SystemMode::RECHARGE, "panel does not show the recharge");
+    panelStartAndWait(Command::START_PURGE);
+    EXPECT(panelResultSeen && !panelResultAccepted, "a second start was accepted while running");
+    EXPECT(!panelResultReason.empty(), "refused start had no reason for the screen");
+    EXPECT(!panelClearLock(), "Clear lock accepted while a cycle runs");
+    EXPECT(logHas("Admin: Clear lock refused, a cycle is running"), "Clear lock refusal not logged");
+    EXPECT(runUntil(p, [] { return logHas("Recharge phase 2"); }, 3600000UL), "never reached PULSE_WAIT");
+    panelStop();
+    runFor(p, 1000);
+    EXPECT(stateMachine.mode() == SystemMode::RECHARGE, "panel STOP skipped the recharge cool down");
+    const char* m = panelTakeStopMessage();
+    EXPECT(m != nullptr && strstr(m, "Stopping the Recharge") != nullptr, "no cool-down message for the screen");
+    EXPECT(runUntil(p, idle, RECHARGE_COOLDOWN_MS + 60000UL), "cool down never ended after a panel STOP");
+    EXPECT(logHas("Stop: S01 USER"), "panel STOP not logged as S01");
+    static PanelDiag d;
+    panelDiag(d);
+    EXPECT(strstr(d.stops, "S01") != nullptr, "Admin last stops does not show S01: %s", d.stops);
+    EXPECT(strcmp(d.firmware, FIRMWARE_VERSION) == 0, "Admin firmware text wrong: %s", d.firmware);
+}
+
+static void testPanelSettingsAndAdmin() {
+    reset("Panel API: settings reach the controller and echo back; Clear lock and End cycle work");
+    Plant p;
+    runFor(p, 40000);
+    panelUpdate();
+    ModeConfig c = panelStatus().config;
+    c.dryerOnMinutes = 4;
+    c.dryerOffHours = 2;
+    c.dryerTargetRH = 25;
+    c.allowAutoRecharge = true;
+    panelSetConfig(c);
+    EXPECT(stateMachine.config.dryerOnMinutes == 4 && stateMachine.config.dryerOffHours == 2 &&
+               stateMachine.config.dryerTargetRH == 25 && stateMachine.config.allowAutoRecharge,
+           "settings did not reach the controller");
+    panelUpdate();
+    EXPECT(panelStatus().config.dryerTargetRH == 25, "settings echo wrong");
+    hostBeadsWet = true;
+    panelUpdate();
+    EXPECT(panelStatus().beadsWet, "panel does not show the desiccant lock");
+    EXPECT(panelClearLock(), "Clear lock refused while idle");
+    EXPECT(!hostBeadsWet, "Clear lock did not clear the lock");
+    panelStartAndWait(Command::START_PURGE);
+    EXPECT(panelResultAccepted, "purge start refused: %s", panelResultReason.c_str());
+    runFor(p, 500);
+    panelEndCycle();
+    runFor(p, 200);
+    EXPECT(idle() && hostRelayPort0() == 0, "panel End cycle did not end the purge at once");
+    EXPECT(logHas("Stop: S22 ADMIN_STOP"), "panel End cycle not logged as S22");
+}
+
 static void testDesiccantLock() {
     reset("Desiccant lock: purge and remote dryer refused, local dryer runs a full recharge first");
     Plant p; p.model = dryingModel;
@@ -1342,6 +1419,8 @@ int main(int argc, char** argv) {
     testSht40FailedReadsNeverHeat();
     testShtHeaterCommandsRefused();
     testShtProbeReplugFoundAgain();
+    testPanelStartStopAndRefusal();
+    testPanelSettingsAndAdmin();
     printf("\n%d checks, %d failures\n", checks, failures);
     return failures == 0 ? 0 : 1;
 }

@@ -1,13 +1,7 @@
 /* Admin diagnostics. Opened by tapping the AeroSentry title ten times. */
 
 #include "ui.h"
-#include "relay.h"
-#include "logging.h"
-#include "probe_care.h"
-#include "run_state.h"
-#include <time.h>
-
-uint32_t mainLoopMaxMs();  // main.cpp
+#include "panel_api.h"
 
 static lv_obj_t* adminScreen = nullptr;
 static lv_obj_t* adminBody = nullptr;
@@ -29,33 +23,24 @@ static void cbRelayTest(lv_event_t* e) {
 
 static void cbDryTo(lv_event_t* e) {
     (void)e;
-    probeDry(Probe::TO_ENGINE, PROBE_DRY_PULSES, "admin button");
+    panelDryProbe(PanelProbe::TO_ENGINE);
 }
 
 static void cbDryFrom(lv_event_t* e) {
     (void)e;
-    probeDry(Probe::FROM_ENGINE, PROBE_DRY_PULSES, "admin button");
+    panelDryProbe(PanelProbe::FROM_ENGINE);
 }
 
-/* Bench tests only (user, 2026-12-03): ends whatever is running at once, with
-   no cool down and no message. Logged as S22 ADMIN_STOP. */
+/* Bench tests only: S22, no cool down (panel_direct.cpp). */
 static void cbEndCycle(lv_event_t* e) {
     (void)e;
-    Serial.println(F("Admin: End cycle pressed"));
-    stateMachine.command(Command::STOP_ADMIN);
+    panelEndCycle();
 }
 
-/* Bench tests only (user, 2026-12-03): clears the desiccant lock so a dryer can
-   start without a full recharge first. Idle only; logged. */
+/* Bench tests only: clears the desiccant lock, idle only (panel_direct.cpp). */
 static void cbClearLock(lv_event_t* e) {
     (void)e;
-    if (stateMachine.isRunning()) {
-        Serial.println(F("Admin: Clear lock refused, a cycle is running"));
-        return;
-    }
-    Serial.println(F("Admin: Clear lock pressed"));
-    runStateSetBeadsWet(false);
-    uiUpdateAdmin();
+    if (panelClearLock()) uiUpdateAdmin();
 }
 
 static void cbToggleDiag(lv_event_t* e) {
@@ -147,84 +132,8 @@ void uiShowAdmin() {
 void uiUpdateAdmin() {
     if (!uiAdminVisible() || adminBody == nullptr) return;
 
-    auto reading = [](char* buf, size_t size, bool valid, float value, const char* unit) {
-        if (valid) snprintf(buf, size, "%.0f%s", value, unit);
-        else snprintf(buf, size, "--");
-    };
-    char chamber[16];
-    reading(chamber, sizeof(chamber), chamberReady(),
-            sensors.chamberTemp * 9.0f / 5.0f + 32.0f, "F");
-    // Raw probe readings (not the smoothed user display) with heater state.
-    char toProbe[96], fromProbe[96];
-    probeStateText(Probe::TO_ENGINE, toProbe, sizeof(toProbe));
-    probeStateText(Probe::FROM_ENGINE, fromProbe, sizeof(fromProbe));
-
-    // Commanded state, not a register read: reads at the relay address are
-    // corrupted by the CH422G on this bus (see relay.cpp).
-    const uint8_t port0 = relay.commandedPort0();
-    const bool relaysLive = relay.isReady();
-    char relays[96] = "offline";
-    if (relaysLive) {
-        snprintf(relays, sizeof(relays),
-                 "K1 %s  K2 %s  K3 %s  K4 %s  K5 %s  K6 %s  K7 %s  K8 %s",
-                 (port0 & 0x01) ? "ON" : "off",
-                 (port0 & 0x02) ? "ON" : "off",
-                 (port0 & 0x04) ? "ON" : "off",
-                 (port0 & 0x08) ? "ON" : "off",
-                 (port0 & 0x10) ? "ON" : "off",
-                 (port0 & 0x20) ? "ON" : "off",
-                 (port0 & 0x40) ? "ON" : "off",
-                 (port0 & 0x80) ? "ON" : "off");
-    }
-
-    char purge[40] = "none since power-up";
-    if (stateMachine.hasPurgeRecord()) {
-        const uint32_t minutes = stateMachine.purgeAgeMs() / 60000UL;
-        snprintf(purge, sizeof(purge), "%lu min ago", (unsigned long)minutes);
-    }
-
-    char chipText[16] = "--";
-    const float chip = stateMachine.chipTempC();
-    if (chip == chip) snprintf(chipText, sizeof(chipText), "%.0fC", chip);
-
-    char pressure[48] = "--";
-    char pressureAvg[48] = "--";
-    if (pressureReady()) {
-        snprintf(pressure, sizeof(pressure), "%ld raw", (long)sensors.ventPressureRaw);
-        int32_t lastStep = 0;
-        if (stateMachine.ventBaselineValid() && stateMachine.ventLastStep(lastStep)) {
-            snprintf(pressureAvg, sizeof(pressureAvg), "ref %ld last step %ld %s",
-                     (long)stateMachine.ventBaseline(), (long)lastStep,
-                     lastStep >= VENT_PRESSURE_BLOCKED_STEP ? "BLOCKED"
-                     : (lastStep >= VENT_PRESSURE_MIN_STEP ? "OK" : "NO FLOW"));
-        } else {
-            snprintf(pressureAvg, sizeof(pressureAvg), "no pulse yet, %lu pump-off readings",
-                     (unsigned long)stateMachine.ventAmbientCount());
-        }
-    } else {
-        snprintf(pressure, sizeof(pressure), "no sensor");
-        snprintf(pressureAvg, sizeof(pressureAvg), "n/a");
-    }
-
-    // Last stops, newest first: "S09 VALVE_SUSPECT, Recharge, 11/24 14:02".
-    char stops[200] = "none since power-up";
-    StopEvent events[3];
-    const uint8_t eventCount = logger.recentStops(events, 3);
-    size_t used = 0;
-    for (uint8_t i = 0; i < eventCount && used < sizeof(stops); ++i) {
-        const time_t when = (time_t)events[i].epoch;
-        struct tm local = {};
-        localtime_r(&when, &local);
-        const int written = snprintf(stops + used, sizeof(stops) - used,
-                                     "%sS%02u %s, %s, %02d/%02d %02d:%02d",
-                                     i == 0 ? "" : "\n            ",
-                                     events[i].code, stopReasonName((StopReason)events[i].code),
-                                     systemModeName((SystemMode)events[i].mode),
-                                     local.tm_mon + 1, local.tm_mday, local.tm_hour, local.tm_min);
-        if (written < 0) break;
-        used += (size_t)written;
-    }
-
+    static PanelDiag d;  // about 900 bytes: kept off the loop task's stack
+    panelDiag(d);
     char body[1200];
     snprintf(body, sizeof(body),
              "To-Engine   %s\n"
@@ -239,9 +148,9 @@ void uiUpdateAdmin() {
              "Last stops  %s\n"
              "Desiccant   %s\n"
              "Firmware    %s   Loop max %lu ms",
-             toProbe, fromProbe, chamber, chipText, relays, pressure, pressureAvg,
-             stateMachine.ventGoodPulses(), stateMachine.ventBadPulses(), purge, stops,
-             runStateBeadsWet() ? "LOCKED: needs a full Recharge" : "ok",
-             FIRMWARE_VERSION, (unsigned long)mainLoopMaxMs());
+             d.toProbe, d.fromProbe, d.chamber, d.chip, d.relays, d.pressure, d.pressureRef,
+             d.goodPulses, d.badPulses, d.purge, d.stops,
+             d.beadsWet ? "LOCKED: needs a full Recharge" : "ok",
+             d.firmware, (unsigned long)d.loopMaxMs);
     lv_label_set_text(adminBody, body);
 }

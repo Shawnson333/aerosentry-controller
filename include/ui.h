@@ -17,6 +17,10 @@ void uiBegin();
 /* Call from loop() to keep LVGL running (lv_timer_handler). */
 void uiLoop();
 
+/* Call from loop() after panelUpdate(): refreshes the screens from panelStatus()
+   once a second and on a mode change, and shows a stop message. */
+void uiService();
+
 /* Show a warning or confirmation.
    buttonText defaults to "Continue"; use "OK" for faults. */
 void uiShowWarning(const char* message, lv_event_cb_t onContinue,

@@ -13,6 +13,7 @@
 #include "logging.h"
 #include "system_clock.h"
 #include "ui.h"
+#include "panel_api.h"
 #include "lvgl_v8_port.h"
 #include "radio_link.h"
 #include "run_state.h"
@@ -97,6 +98,7 @@ void setup() {
     Serial.println(F("Rules: purge/manual watch To-Engine; auto watches both; recharge ignores 40%"));
 
     if (lvglReady) {
+        panelUpdate();
         uiBegin();
         Serial.println(F("UI started - Main screen shown"));
     } else {
@@ -119,41 +121,12 @@ void loop() {
     stateMachine.update();
 
     if (lvglReady) {
-        static uint32_t lastUiTick = 0;
-        if (millis() - lastUiTick >= 1000UL) {
-            char dateTime[24];
-            systemClockFormat(dateTime, sizeof(dateTime));
-            uiUpdateDateTime(dateTime);
-            uiUpdateStatus(stateMachine.statusText());
-            // R5: the user screen shows smoothed values from clean readings only.
-            float toShown = NAN, fromShown = NAN;
-            const bool toShownOk = probeDisplayRH(Probe::TO_ENGINE, toShown);
-            const bool fromShownOk = probeDisplayRH(Probe::FROM_ENGINE, fromShown);
-            uiUpdateSensors(toShown, fromShown, toShownOk, fromShownOk);
-            uiUpdateOutputs(stateMachine.pumpOn(), stateMachine.heaterOn(),
-                            stateMachine.fanOn(), stateMachine.valveOpen(),
-                            stateMachine.chipTempC());
-            if (uiAdminVisible()) uiUpdateAdmin();
-            if (uiRelayTestVisible()) uiUpdateRelayTest();
+        panelUpdate();  // snapshot for the screens (panel_direct.cpp)
+        uiService();    // 1 s refresh, mode change, stop message (ui.cpp)
+        static uint32_t lastClockSave = 0;
+        if (millis() - lastClockSave >= 1000UL) {
             systemClockSave();
-            lastUiTick = millis();
-        }
-
-        static SystemMode lastMode = SystemMode::IDLE;
-        const SystemMode currentMode = stateMachine.mode();
-        if (currentMode != lastMode) {
-            uiUpdateMode(currentMode);
-            uiSetRunning(stateMachine.isRunning());
-            uiUpdateStatus(stateMachine.statusText());
-            uiUpdateOutputs(stateMachine.pumpOn(), stateMachine.heaterOn(),
-                            stateMachine.fanOn(), stateMachine.valveOpen(),
-                            stateMachine.chipTempC());
-            lastMode = currentMode;
-        }
-
-        const char* stopMessage = stateMachine.takeStopMessage();
-        if (stopMessage != nullptr) {
-            uiShowWarning(stopMessage, [](lv_event_t*) { uiShowMain(); }, "OK");
+            lastClockSave = millis();
         }
     }
 
