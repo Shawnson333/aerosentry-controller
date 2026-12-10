@@ -1175,3 +1175,7 @@ in 2 min and 104 F in 5 min; 175 F start rose 43 F in 2 min; 222 F start rose 17
   deliberate breaks (history of one id, no "no link" override, no clock merge) were caught. Builds below.
 - Not checked: anything on hardware. The link bench test (backup both boards, flash bring-up to COM11 and panel-43
   to COM4, capture both logs) waits for the user.
+- Flashed 2026-12-10 about 10:20 (user's go): bring-up 2ab68d6 to COM11 (E8:F6:0A:D7:15:A4), panel-43 18cd4a5 to
+  COM4 (94:A9:90:DF:BB:54), after verified backups (Documents\AeroSentry firmware backups6-12-10-before-link-test).
+  The 4.3 no longer runs the controller (the 24 h TEST build is in that backup). Bring-up boot checked; the link
+  test itself not started.
