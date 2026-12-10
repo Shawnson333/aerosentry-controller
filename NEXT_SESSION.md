@@ -28,7 +28,7 @@ Branch `v1-beta` (main is older; not touched). All of step 4 pushed 2026-12-10 (
 - FLASH NOT DONE (user had said flash if all good, 2026-12-10): COM11 was locked by Windows ("Access is denied", no
   process holding it; the Garmin Aviation Database Manager was running and may have grabbed it when esptool reset
   the board; pnputil restart needs admin). Fix: unplug/replug the 8DI-8RO USB (or close Garmin first). COM4 backup
-  done and verified (Documents\AeroSentry firmware backups6-12-10-before-controller-flash); COM11 still to back
+  done and verified (Documents\AeroSentry firmware backups\2026-12-10-before-controller-flash); COM11 still to back
   up (esptool read_flash 0x0 0x400000, then verify_flash).
 - Next: back up COM11, flash `controller-8di8ro` to COM11 and `panel-43` (link version 2) to COM4 together (never
   one without the other: a version-1 panel shows "No link"); no AC: sensors, link, the new screen line, a Purge with relays clicking and no loads (check
