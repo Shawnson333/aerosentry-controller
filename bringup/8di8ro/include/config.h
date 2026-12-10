@@ -36,7 +36,8 @@
 
 static const char *const RELAY_NAMES[8] = {
     "RO1 pump", "RO2 heater", "RO3 fan", "RO4 To-Engine valve",
-    "RO5 From-Engine valve", "RO6 AUX engine heater", "RO7 AUX accessory", "RO8 spare"};
+    "RO5 From-Engine valve", "RO6 panel power (NC: on = panel off)", "RO7 AUX engine heater",
+    "RO8 AUX accessory"};  // map changed by the user 2026-12-10
 
 #define RELAY_PULSE_MS      1000UL
 #define RELAY_SWEEP_GAP_MS  1000UL

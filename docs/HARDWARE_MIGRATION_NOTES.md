@@ -196,6 +196,7 @@ so the firmware will share the second controller between the two probe buses (re
 
 Relay order (same order as the current K2-K8; confirmed by the user 2026-11-29): RO1 pump, RO2 heater mat, RO3 case fan,
 RO4 To-Engine valve (dump), RO5 From-Engine valve (intake), RO6 AUX engine heater, RO7 AUX accessory, RO8 spare.
+**Superseded 2026-12-10** (see the 2026-12-10 section below): RO6 panel power, RO7 AUX engine heater, RO8 AUX accessory.
 Every load COM -> NO.
 
 Unverified before power-up: the board's DC input range (read the label), the relay state at power-up (TCA9554 pins
@@ -240,4 +241,23 @@ Board is the Adafruit ADS1115 (rev C). Its header labels A+ = AVDD (3V3 through 
 A- -- NTC (100k, B3950) -- A0 -- 10k -- A+. The NTC is on the LOW side, the mirror of the plan above, so the
 firmware computes NTC = 10k * r / (1 - r) with r = A0 / A1. Same resolution and the same open/short detection either
 way. A1 must be tied to A+ for the ratio; on 2026-12-09 it read 0.72 V (not connected).
+
+## 2026-12-10: relay map change and e-stop (user decisions)
+
+Relay map (user, 2026-12-10; the 12 V loads grouped for cleaner wiring):
+
+| Relay | Load | Contact |
+|---|---|---|
+| RO1 | Pump | COM -> NO |
+| RO2 | Heater mat | COM -> NO |
+| RO3 | Case fan | COM -> NO |
+| RO4 | To-Engine valve (dump), 12 V | COM -> NO |
+| RO5 | From-Engine valve (intake), 12 V | COM -> NO |
+| RO6 | 4.3 panel 12 V supply | COM -> **NC**: relay off = panel powered. The controller switches it on for a few seconds to power-cycle a dead panel (docs/RS485_PANEL_LINK.md section 7). |
+| RO7 | AUX engine heater | COM -> NO, never driven by the firmware yet |
+| RO8 | AUX accessory | COM -> NO, never driven by the firmware yet |
+
+E-stop (user, 2026-12-10): a hardware e-stop that kills all power, AC and DC, to the whole system, controller
+included. Nothing is wired to the 8DI-8RO's inputs for it. Firmware sees an e-stop as a power loss: at the next boot
+everything starts off and a cycle that was running is reported as S18 CONTROLLER_RESTART (power lost during a cycle).
 

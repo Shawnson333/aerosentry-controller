@@ -1128,4 +1128,5 @@ in 2 min and 104 F in 5 min; 175 F start rose 43 F in 2 min; 222 F start rose 17
   STOP in a hot recharge cools first and gives the screen its message, S01; settings reach the controller and echo
   back; Clear lock refused while running; End cycle S22). Tools tests OK. Both 4.3 envs build. Not run on a board.
 - Design decisions recorded in `docs/RS485_PANEL_LINK.md` section 7: a lost panel is a logged event, not a stop; a
-  panel power reset after 30 s (RO8 proposal, needs the user's OK); e-stop on DI1 later.
+  panel power reset after 30 s (RO6 on its NC contact, relay map changed by the user 2026-12-10); the e-stop
+  kills all power in hardware (no input, no new code).

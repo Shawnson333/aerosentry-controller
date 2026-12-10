@@ -76,18 +76,13 @@ Size: STATUS about 180 bytes, EVENT about 370, DIAG about 300.
 - Controller (user decision 2026-12-10): a lost panel is NOT a cycle ender. No valid request for `PANEL_LOSS_MS`
   (30 s) -> a logged event code (new "E" family in docs/ERROR_CODES.md, not a stop code) and a `Panel link lost`
   serial line; the cycle carries on with every safety check, and remote STOP via the bridge still works.
-- Display reset (user wants one after 30 s): the panel already has its own 5 s loop watchdog for a firmware hang.
-  For a panel that is dead or locked up in hardware, proposal **[decide]**: feed the 4.3's 12 V through RO8
-  (spare) on its NC contact, so the panel is powered with the relay off. After `PANEL_LOSS_MS` the controller
-  opens RO8 for `PANEL_RESET_OFF_MS` (3 s), logs it, then waits `PANEL_RESET_RETRY_MS` (2 min) before another try.
-  RO8 never touches a load. This makes RO8 part of the relay map, so it needs the user's OK.
-- E-stop (user decision 2026-12-10: wanted, wired later): a hard stop of everything, its own stop code (next free,
-  S23), like S22: all relays off at once in every mode, no cool down, latched until the button is reset and the
-  operator acknowledges on the panel. Normally-closed contact on DI1 (GPIO 4): an open circuit (button pressed or
-  wire broken) = stop. How the DI input must be driven (voltage, which terminal is common) is **[unverified]**:
-  the wiki does not say; read it from the board's terminal labels or schematic before wiring. Recommended: a
-  two-contact e-stop, the second NC contact breaking the loads' supply in hardware, so the stop does not depend on
-  firmware.
+- Panel power reset (user decision 2026-12-10): the panel has its own 5 s loop watchdog for a firmware hang. For a
+  panel that is dead or locked up in hardware, the 4.3's 12 V runs through **RO6 on its NC contact** (relay off =
+  panel powered, so a dead or unpowered controller never cuts the panel). After `PANEL_LOSS_MS` (30 s) the
+  controller switches RO6 on for `PANEL_RESET_OFF_MS` (3 s), logs it (event code), then waits `PANEL_RESET_RETRY_MS`
+  (2 min) before another try. RO6 never touches a load. Relay map in docs/HARDWARE_MIGRATION_NOTES.md (2026-12-10).
+- E-stop (user decision 2026-12-10): a hardware e-stop that kills all power, AC and DC, controller included. No
+  input on the 8DI-8RO and no new stop code: at the next boot it reads as a power loss (S18 if a cycle was running).
 
 ## 8. What moves where (firmware)
 - New `common/panel_link.h/.cpp`: framing, CRC, encode/decode. Pure C++, tested in the host sim.
@@ -113,9 +108,9 @@ Size: STATUS about 180 bytes, EVENT about 370, DIAG about 300.
    scenarios; then the panel against it, still without AC; then the first AC test (vent pulse data).
 
 ## 10. Open
-- **[decide]** RO8 as the panel power reset (section 7).
-- Decided 2026-12-10: link loss = event code only (7); e-stop wanted, DI1, wired later (7); the 4.3's old XL9535
-  relay board is gone (kept on the shelf for tests), so the panel build drops its driver.
+- Decided 2026-12-10: link loss = event code only, panel power reset on RO6 (NC), e-stop kills all power in
+  hardware (section 7); the 4.3's old XL9535 relay board is gone (kept on the shelf for tests), so the panel build
+  drops its driver.
 - **[unverified]** RS485 pins and direction on both boards (demo code not read yet), the 8DI-8RO's automatic
-  direction, termination defaults, whether the non-isolated 4.3 needs a ground reference to the 8DI-8RO's
-  isolated side on a longer cable, and the DI input voltage and wiring.
+  direction, termination defaults, and whether the non-isolated 4.3 needs a ground reference to the 8DI-8RO's
+  isolated side on a longer cable.
