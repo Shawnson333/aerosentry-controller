@@ -204,8 +204,8 @@
    Reference (2026-11-25): before each pulse the median of the pump-off readings
    from the last VENT_REF_WINDOW_MS is taken (freezeVentReference() in
    statemachine.cpp), so barometric drift cannot fake a good step. A pulse is
-   "good" only if the raw reading rises to >= that reference +
-   VENT_PRESSURE_MIN_STEP at any point during the pump pulse.
+   "good" only if the median of its readings is >= that reference +
+   VENT_PRESSURE_MIN_STEP (the peak until 2026-12-10).
    One pulse without the step stops the cycle (S09). Since 2026-11-24 the
    check fails closed: no recharge, and no pump pulse, without a fresh
    pressure reading (S08 if it goes missing). Cool down and safety pulses
@@ -220,6 +220,9 @@
 #define VENT_REF_MIN_SAMPLES        3       // ...and need at least this many
 #define VENT_REF_MAX_SPREAD         8000    // ...that agree within this many counts, or the pulse waits
 #define VENT_REF_WAIT_MAX_MS        120000UL // Unsteady this long: fail closed (S21)
+/* Pulses are judged on the median of their readings since 2026-12-10 (user: one bad reading must neither stop
+   the cycle nor hide a fault). The purge's running check uses the median of the newest readings. */
+#define VENT_LIVE_MEDIAN_SAMPLES    5       // Purge running check: median of this many newest readings (5 s at 1 Hz)
 #define LOG_INTERVAL_MS         30000UL    // Log every sensor while a cycle runs
 #define PURGE_RECENT_MS         3600000UL  // Dryer warns if no qualified purge in this window
 #define PURGE_QUALIFY_MS        60000UL    // Pump must run this long before a purge counts

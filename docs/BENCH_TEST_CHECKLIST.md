@@ -122,8 +122,8 @@ result is the click and the relay LED.
 - Vent check (2026-11-25): each pulse is judged against the median of the pump-off readings from the 6 s before it
   (no running average). Bench 2026-11-25 showed real rises of only 21,000-28,000 counts per pulse, against
   70,000-130,000 in earlier runs, so flow is weak and the old limit had no margin. `VENT_PRESSURE_MIN_STEP` is the current gate (history in `docs/PROJECT_NOTES.md`, 2026-12-09). Cause not found yet
-  (valves, tubing, pump or pressure tap are the places to look). A single high glitch reading would still pass
-  the check (the peak of the pulse is used); not addressed.
+  (valves, tubing, pump or pressure tap are the places to look). A single high glitch reading no longer passes or
+  fails a pulse: since 2026-12-10 each pulse is judged on the median of its readings.
 - The XL9535 keeps its outputs through an ESP32 reset (assumed; 4.1 shows how long the relays stay on).
 - Valve coil current check stays disabled until the shunt is wired.
 - Desiccant amount (4 lb vs about 2 lb) is still open.

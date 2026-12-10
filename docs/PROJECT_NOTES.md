@@ -1204,3 +1204,17 @@ in 2 min and 104 F in 5 min; 175 F start rose 43 F in 2 min; 222 F start rose 17
   first-AC-test vent thresholds, recharge end rule (min 2 h, ratio 1.25 x 3, plateau 5%/60 min) with
   `RECHARGE_MAX_MS` 16 h, RO6 reset, probe drying ported (my first draft left it out by mistake), new STATUS
   fields now.
+
+## 2026-12-10: vent pulses judged on the median, not the peak (step 4 commit 2; nothing flashed)
+- User decision: one bad reading must neither stop the cycle nor hide a fault. Each pump pulse (recharge, cool
+  down, safety, purge segment) now stores its readings (the newest 64) and is judged on their median minus the
+  pump-off reference. The peak is still logged. The purge's running check uses the median of the newest
+  `VENT_LIVE_MEDIAN_SAMPLES` (5) readings instead of the newest one. Reference rule unchanged.
+- Log line: `Vent pressure raw R peak P step S ...` keeps its fields; `step` is now the median step and
+  `(median of N, peak step X)` is added at the end. No tool parses this line (checked `tools/`).
+- Host simulation, 3 new scenarios: a spike at every pump switch-on (above the blocked limit) no longer ends the
+  recharge with S20; a stuck valve with one high reading per pulse stops S09 at the first pulse (the peak rule let
+  it pass 77 pulses); one stray high reading mid-purge does not stop the purge. All three fail with the peak rule
+  put back. Safety rule 3 (`.github/instructions/safety.instructions.md`) updated.
+- Applies to both builds (shared state machine). On the 4.3 (1 packet a second) a 10 s pulse has about 10
+  readings. **Not verified on hardware.** A pulse with very few readings (1 or 2) is judged on those, as before.

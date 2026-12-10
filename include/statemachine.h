@@ -193,9 +193,12 @@ private:
     uint32_t _ventRefLastStamp;     // sensors.pressureTimestamp of the last stored reading
     int32_t _ventRefValue[VENT_REF_RING];
     uint32_t _ventRefMs[VENT_REF_RING];
-    int32_t _ventPulsePeak;         // Max raw seen during the current 10 s pulse
+    int32_t _ventPulsePeak;         // Max raw seen during the current 10 s pulse (log and Admin only)
     uint16_t _ventPulseSamples;     // Pressure packets seen during the current pulse
     uint32_t _ventPulseLastStamp;   // sensors.pressureTimestamp of the last counted packet
+    static const uint8_t VENT_PULSE_RING = 64;
+    int32_t _ventPulseValue[VENT_PULSE_RING];  // The newest readings of the current pulse, for its median
+    uint8_t _ventPulseHead;
     int32_t _ventLastStep;          // Step of the last judged pulse, for the Admin page
     bool _ventLastStepValid;
     int32_t _ventLastRef;           // Reference of the last judged pulse, for the Admin page
@@ -258,6 +261,7 @@ private:
     enum class VentResult { OK, FAULT, NOT_JUDGED };
     VentResult judgeVentPulse(const char* label);
     void trackVentPulse();
+    int32_t ventPulseMedian(uint16_t newest) const;
     void resetVentPulse();
     bool ventCheckReady() const;
     bool freezeVentReference();

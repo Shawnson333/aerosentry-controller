@@ -251,6 +251,8 @@ StateMachine::StateMachine()
     , _ventPulsePeak(0)
     , _ventPulseSamples(0)
     , _ventPulseLastStamp(0)
+    , _ventPulseValue()
+    , _ventPulseHead(0)
     , _ventLastStep(0)
     , _ventLastStepValid(false)
     , _ventLastRef(0)
@@ -583,6 +585,7 @@ void StateMachine::enterMode(SystemMode newMode) {
             _ventPulsePeak = 0;
             _ventPulseSamples = 0;
             _ventPulseLastStamp = 0;
+            _ventPulseHead = 0;
             _ventLastStep = 0;
             _ventLastStepValid = false;
             _cooldownWindow = UINT32_MAX;
@@ -821,7 +824,7 @@ void StateMachine::updateRecharge(bool sensorsOk) {
             // steady reference, no pulse: the pump stays off (fails closed after 2 min).
             if (!_ventRefFrozen && !beginVentPulse()) break;
             _pumpOn = true;
-            trackVentPulse();  // highest vent pressure at ANY point in this pulse
+            trackVentPulse();  // every reading of this pulse, judged on their median
             // Pump on time: 10 s for the first hour after the chamber first reaches
             // target (heat-up time does not count). After that hour,
             // RECHARGE_LONG_PULSE_ON_MS (also 10 s since 2026-11-23). Off time stays 1 minute.
@@ -994,10 +997,12 @@ void StateMachine::updateRecharge(bool sensorsOk) {
             }
             _pumpOn = true;
             trackVentPulse();
-            // A long segment is watched while it runs: the pressure must stay above the
-            // reference by the minimum step, so a valve that moves is caught in seconds.
-            if (phaseElapsed() >= RECHARGE_PURGE_FLOW_CHECK_AFTER_MS && pressureReady()) {
-                const int32_t liveStep = sensors.ventPressureRaw - _ventRef;
+            // A long segment is watched while it runs: the median of the newest
+            // VENT_LIVE_MEDIAN_SAMPLES readings must stay above the reference by the
+            // minimum step, so a valve that moves is caught in seconds and one stray
+            // reading neither stops the purge nor hides a fault (2026-12-10).
+            if (phaseElapsed() >= RECHARGE_PURGE_FLOW_CHECK_AFTER_MS && pressureReady() && _ventPulseSamples > 0) {
+                const int32_t liveStep = ventPulseMedian(VENT_LIVE_MEDIAN_SAMPLES) - _ventRef;
                 char detail[96];
                 if (liveStep >= VENT_PRESSURE_BLOCKED_STEP) {
                     Serial.printf("Vent purge: pressure rose %ld, line blocked\n", (long)liveStep);
@@ -1452,7 +1457,7 @@ bool StateMachine::ventCheckReady() const {
 #endif
 }
 
-/* Start a new pulse window: forget the peak and the sample count, and restart
+/* Start a new pulse window: forget the samples, and restart
    the wait for a steady reference (2026-12-09: an old wait start, left over from
    before a sensor dropout or a skipped window, stopped the next pulse with S21 at once). */
 void StateMachine::resetVentPulse() {
@@ -1461,11 +1466,14 @@ void StateMachine::resetVentPulse() {
     _ventPulsePeak = 0;
     _ventPulseSamples = 0;
     _ventPulseLastStamp = 0;
+    _ventPulseHead = 0;
 }
 
-/* Called every loop while the pump runs. Counts each new pressure packet once
-   and keeps the highest reading. Judging only the last packet before the
-   phase timer was wrong (2026-11-21): the peak can come at any point. */
+/* Called every loop while the pump runs. Stores each new pressure packet once
+   (the newest VENT_PULSE_RING of them) and keeps the highest for the log.
+   Since 2026-12-10 the pulse is judged on the median of what is stored, not the
+   peak: one spike at pump switch-on stopped a 24 h run with S20 (2026-12-03), and
+   one low reading must not hide a fault either (user decision). */
 void StateMachine::trackVentPulse() {
 #if VENT_PRESSURE_CHECK_ENABLED
     if (!pressureReady()) return;
@@ -1474,8 +1482,29 @@ void StateMachine::trackVentPulse() {
     if (_ventPulseSamples == 0 || sensors.ventPressureRaw > _ventPulsePeak) {
         _ventPulsePeak = sensors.ventPressureRaw;
     }
+    _ventPulseValue[_ventPulseHead] = sensors.ventPressureRaw;
+    _ventPulseHead = (uint8_t)((_ventPulseHead + 1) % VENT_PULSE_RING);
     if (_ventPulseSamples < 0xFFFF) _ventPulseSamples++;
 #endif
+}
+
+/* Median of the newest `newest` stored readings of this pulse (all stored ones if fewer).
+   An even count takes the mean of the middle two. Call only with at least one sample. */
+int32_t StateMachine::ventPulseMedian(uint16_t newest) const {
+    const uint16_t stored = _ventPulseSamples < VENT_PULSE_RING ? _ventPulseSamples : VENT_PULSE_RING;
+    const uint8_t n = (uint8_t)(newest < stored ? newest : stored);
+    int32_t values[VENT_PULSE_RING];
+    for (uint8_t i = 0; i < n; ++i) {
+        values[i] = _ventPulseValue[(_ventPulseHead + VENT_PULSE_RING - 1 - i) % VENT_PULSE_RING];
+    }
+    for (uint8_t i = 1; i < n; ++i) {  // insertion sort, n <= VENT_PULSE_RING
+        const int32_t v = values[i];
+        int16_t j = (int16_t)i - 1;
+        while (j >= 0 && values[j] > v) { values[j + 1] = values[j]; j--; }
+        values[j + 1] = v;
+    }
+    if (n % 2 == 1) return values[n / 2];
+    return (int32_t)(((int64_t)values[n / 2 - 1] + values[n / 2]) / 2);
 }
 
 /* Vent pressure verification. The pump draws air through the chamber and the
@@ -1487,8 +1516,8 @@ void StateMachine::trackVentPulse() {
    This is a positive check on the mechanical valve position and does not
    depend on humidity at all.
 
-   A pulse is good only if its peak rose by VENT_PRESSURE_MIN_STEP or more and
-   less than VENT_PRESSURE_BLOCKED_STEP. One bad pulse stops the cycle
+   A pulse is good only if the median of its readings rose by VENT_PRESSURE_MIN_STEP
+   or more and less than VENT_PRESSURE_BLOCKED_STEP (2026-12-10; it was the peak). One bad pulse stops the cycle
    (VALVE_SUSPECT, or VENT_BLOCKED for a blocked line); each pulse stands
    alone, so a good pulse never hides a later disconnect. A pulse with no
    pressure sample at all is NOT judged and does not count: the callers never
@@ -1501,26 +1530,29 @@ StateMachine::VentResult StateMachine::judgeVentPulse(const char* label) {
         resetVentPulse();
         return VentResult::NOT_JUDGED;
     }
+    const int32_t step = ventPulseMedian(VENT_PULSE_RING) - _ventRef;
     const int32_t peakStep = _ventPulsePeak - _ventRef;
-    const bool blocked = peakStep >= VENT_PRESSURE_BLOCKED_STEP;
-    const bool sawStep = peakStep >= VENT_PRESSURE_MIN_STEP && !blocked;
+    const unsigned counted = _ventPulseSamples < VENT_PULSE_RING ? _ventPulseSamples : VENT_PULSE_RING;
+    const bool blocked = step >= VENT_PRESSURE_BLOCKED_STEP;
+    const bool sawStep = step >= VENT_PRESSURE_MIN_STEP && !blocked;
     if (sawStep) {
         if (_ventGoodPulses < 0xFFFF) _ventGoodPulses++;
     } else if (_ventBadPulses < 0xFFFF) {
         _ventBadPulses++;
     }
-    _ventLastStep = peakStep;
+    _ventLastStep = step;
     _ventLastRef = _ventRef;
     _ventLastStepValid = true;
-    Serial.printf("Vent pressure raw %ld peak %ld step %ld %s good %u bad %u %s pulse\n",
-                  (long)sensors.ventPressureRaw, (long)_ventPulsePeak, (long)peakStep,
-                  sawStep ? "OK" : (blocked ? "BLOCKED" : "NO FLOW"), _ventGoodPulses, _ventBadPulses, label);
+    Serial.printf("Vent pressure raw %ld peak %ld step %ld %s good %u bad %u %s pulse (median of %u, peak step %ld)\n",
+                  (long)sensors.ventPressureRaw, (long)_ventPulsePeak, (long)step,
+                  sawStep ? "OK" : (blocked ? "BLOCKED" : "NO FLOW"), _ventGoodPulses, _ventBadPulses, label,
+                  counted, (long)peakStep);
     resetVentPulse();
     if (blocked) {
-        Serial.printf("Vent pressure fault - pulse rose %ld, line blocked\n", (long)peakStep);
+        Serial.printf("Vent pressure fault - pulse rose %ld, line blocked\n", (long)step);
         char detail[96];
         snprintf(detail, sizeof(detail), "Pump pulse raised the vent pressure %ld counts. More than %ld means the line is blocked.",
-                 (long)peakStep, (long)VENT_PRESSURE_BLOCKED_STEP);
+                 (long)step, (long)VENT_PRESSURE_BLOCKED_STEP);
         stopWith(StopReason::VENT_BLOCKED, detail);
         return VentResult::FAULT;
     }
@@ -1529,7 +1561,7 @@ StateMachine::VentResult StateMachine::judgeVentPulse(const char* label) {
                       (long)VENT_PRESSURE_MIN_STEP);
         char detail[96];
         snprintf(detail, sizeof(detail), "Pump pulse raised the vent pressure %ld counts. It needs %ld.",
-                 (long)peakStep, (long)VENT_PRESSURE_MIN_STEP);
+                 (long)step, (long)VENT_PRESSURE_MIN_STEP);
         stopWith(StopReason::VALVE_SUSPECT, detail);
         return VentResult::FAULT;
     }

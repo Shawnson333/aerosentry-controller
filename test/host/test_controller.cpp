@@ -55,6 +55,10 @@ struct Plant {
     float ambientF = 70.0f;
     int32_t ambientRaw = 4700000;
     int32_t flowStep = 100000;
+    int32_t switchOnSpike = 0;    // added to the first reading of every pump pulse (2026-12-03 run 2)
+    bool lastFlowing = false;
+    uint32_t strayAtMs = 0;       // one reading at or after this time gets strayRaw added (0 = none)
+    int32_t strayRaw = 0;
     bool valveStuck = false;
     bool heaterBroken = false;
     float heaterRateFps = 0.25f;  // chamber rise per second with the heater on (bench: about 0.4 from cold)
@@ -141,6 +145,12 @@ static void sendPacket(Plant& p) {
         packet.flags |= SENSOR_FLAG_PRESSURE_VALID;
         const bool flowing = pumpRelay() && valvesRelay() && !p.valveStuck;
         packet.ventPressureRaw = p.ambientRaw + (flowing ? p.flowStep : 0) + (int32_t)(p.seq % 7) * 90 - 270;
+        if (pumpRelay() && !p.lastFlowing) packet.ventPressureRaw += p.switchOnSpike;
+        p.lastFlowing = pumpRelay();
+        if (p.strayAtMs != 0 && hostNowMs >= p.strayAtMs) {
+            packet.ventPressureRaw += p.strayRaw;
+            p.strayAtMs = 0;
+        }
         p.lastPressurePacketMs = hostNowMs;
     }
     hostEspNowReceive(SENSOR_MAC, (const uint8_t*)&packet, sizeof(packet));
@@ -1416,6 +1426,43 @@ static void testIdleDriftDoesNotFakeFailure() {
     EXPECT(logHas("Vent reference"), "no reference was logged");
 }
 
+/* ---------- median vent judging (2026-12-10) ---------- */
+
+static void testSwitchOnSpikeNoS20() {
+    reset("One spike at every pump switch-on (2026-12-03 run 2): judged on the median, recharge completes");
+    Plant p; p.model = dryingModel;
+    p.switchOnSpike = 800000;  // above VENT_PRESSURE_BLOCKED_STEP, one reading per pulse
+    EXPECT(startRecharge(p), "recharge start refused");
+    EXPECT(runUntil(p, idle, 6UL * 3600000UL), "recharge did not finish in 6 h");
+    EXPECT(!logHas("Stop: S20"), "one spike stopped the recharge with S20");
+    EXPECT(logHas("Stop: S16 RECHARGE_COMPLETE"), "no S16 stop");
+    EXPECT(logHas("(median of"), "the pulse line does not show the median count");
+}
+
+static void testStuckValveWithOneHighReading() {
+    reset("Valve stuck, one high reading per pulse: the median still stops it S09 at the first pulse");
+    Plant p; p.model = dryingModel;
+    p.valveStuck = true;
+    p.switchOnSpike = 50000;  // 2.5x VENT_PRESSURE_MIN_STEP; the old peak rule passed this pulse
+    EXPECT(startRecharge(p), "recharge start refused");
+    EXPECT(runUntil(p, idle, 3UL * 3600000UL), "recharge did not stop");
+    EXPECT(logHas("Stop: S09 VALVE_SUSPECT"), "no S09 stop");
+    EXPECT(logCount("Vent pressure raw") == 1, "%u pulses judged, expected 1", (unsigned)logCount("Vent pressure raw"));
+}
+
+static void testPurgeStrayReadingNoStop() {
+    reset("One stray high reading in the middle of a purge segment: no stop, the purge finishes");
+    Plant p; p.model = dryingModel;
+    EXPECT(startRecharge(p), "recharge start refused");
+    EXPECT(runUntil(p, [] { return logHas("vent purge before sealing"); }, 8UL * 3600000UL), "never reached the purge");
+    runFor(p, 60000);  // past RECHARGE_PURGE_FLOW_CHECK_AFTER_MS in the first segment
+    p.strayAtMs = hostNowMs;
+    p.strayRaw = 800000;
+    EXPECT(runUntil(p, idle, 3600000UL), "never stopped");
+    EXPECT(!logHas("Stop: S20"), "one stray reading stopped the purge with S20");
+    EXPECT(logHas("Stop: S16 RECHARGE_COMPLETE"), "no S16 stop");
+}
+
 /* ---------- audit fixes 2026-12-09 ---------- */
 
 static bool ventUnsteady = false;
@@ -1759,6 +1806,9 @@ int main(int argc, char** argv) {
     testVentBlockedStopsS20();
     testVentUnsteadyFailsClosed();
     testIdleDriftDoesNotFakeFailure();
+    testSwitchOnSpikeNoS20();
+    testStuckValveWithOneHighReading();
+    testPurgeStrayReadingNoStop();
     testVentWaitRestartsAfterDropout();
     testResumeLogsS16();
     testResumeNeedsItsSensors();
