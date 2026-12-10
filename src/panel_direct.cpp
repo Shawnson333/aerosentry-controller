@@ -92,13 +92,14 @@ void panelDiag(PanelDiag& d) {
     probeStateText(Probe::TO_ENGINE, d.toProbe, sizeof(d.toProbe));
     probeStateText(Probe::FROM_ENGINE, d.fromProbe, sizeof(d.fromProbe));
 
-    // Commanded state, not a register read: reads at the relay address are
-    // corrupted by the CH422G on this bus (see relay.cpp).
+    // Commanded state, not a register read: on the 4.3 reads at the relay address are
+    // corrupted by the CH422G (see relay.cpp). K1-K8 on the 4.3, RO1-RO8 on the 8DI-8RO.
     const uint8_t port0 = relay.commandedPort0();
     snprintf(d.relays, sizeof(d.relays), "offline");
     if (relay.isReady()) {
         snprintf(d.relays, sizeof(d.relays),
-                 "K1 %s  K2 %s  K3 %s  K4 %s  K5 %s  K6 %s  K7 %s  K8 %s",
+                 RELAY_LABEL "1 %s  " RELAY_LABEL "2 %s  " RELAY_LABEL "3 %s  " RELAY_LABEL "4 %s  "
+                 RELAY_LABEL "5 %s  " RELAY_LABEL "6 %s  " RELAY_LABEL "7 %s  " RELAY_LABEL "8 %s%s",
                  (port0 & 0x01) ? "ON" : "off",
                  (port0 & 0x02) ? "ON" : "off",
                  (port0 & 0x04) ? "ON" : "off",
@@ -106,7 +107,7 @@ void panelDiag(PanelDiag& d) {
                  (port0 & 0x10) ? "ON" : "off",
                  (port0 & 0x20) ? "ON" : "off",
                  (port0 & 0x40) ? "ON" : "off",
-                 (port0 & 0x80) ? "ON" : "off");
+                 (port0 & 0x80) ? "ON" : "off", relay.faulted() ? " FAULT" : "");
     }
 
     snprintf(d.purge, sizeof(d.purge), "none since power-up");
@@ -122,7 +123,7 @@ void panelDiag(PanelDiag& d) {
     snprintf(d.pressure, sizeof(d.pressure), "--");
     snprintf(d.pressureRef, sizeof(d.pressureRef), "--");
     if (pressureReady()) {
-        snprintf(d.pressure, sizeof(d.pressure), "%ld raw", (long)sensors.ventPressureRaw);
+        snprintf(d.pressure, sizeof(d.pressure), "%ld " VENT_PRESSURE_UNIT, (long)sensors.ventPressureRaw);
         int32_t lastStep = 0;
         if (stateMachine.ventBaselineValid() && stateMachine.ventLastStep(lastStep)) {
             snprintf(d.pressureRef, sizeof(d.pressureRef), "ref %ld last step %ld %s",

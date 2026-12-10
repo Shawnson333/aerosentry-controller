@@ -13,8 +13,18 @@
 #include <vector>
 
 uint32_t hostNowMs = 0;
+uint32_t hostDelayMs = 0;
+int hostMuxResetLevel = 1;
+uint32_t hostMuxResetPulses = 0;
+void pinMode(int, int) {}
+void digitalWrite(int, int level) {
+    if (hostMuxResetLevel != 0 && level == 0) hostMuxResetPulses++;
+    hostMuxResetLevel = level;
+}
 HostSerial Serial;
+#ifndef AEROSENTRY_BOARD_8DI8RO
 TwoWire Wire;
+#endif
 HostWiFi WiFi;
 
 float temperatureRead() { return 40.0f; }
@@ -35,6 +45,7 @@ size_t HostSerial::printf(const char* format, ...) {
     return write(buf);
 }
 
+#ifndef AEROSENTRY_BOARD_8DI8RO  // the 8DI-8RO's buses are in fakes_8di8ro.cpp
 /* ---------- XL9535 ---------- */
 uint8_t hostXl9535[8] = {0xFF, 0xFF, 0xFF, 0xFF, 0x00, 0x00, 0xFF, 0xFF};
 bool hostXl9535Present = true;
@@ -93,6 +104,7 @@ uint8_t TwoWire::requestFrom(uint8_t address, uint8_t count) {
 
 int TwoWire::available() { return (int)(wireRxLen - wireRxPos); }
 int TwoWire::read() { return wireRxPos < wireRxLen ? wireRx[wireRxPos++] : -1; }
+#endif  // AEROSENTRY_BOARD_8DI8RO
 
 /* ---------- ESP-NOW ---------- */
 esp_now_recv_cb_t hostEspNowReceive = nullptr;

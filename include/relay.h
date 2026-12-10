@@ -4,6 +4,73 @@
 #include <Arduino.h>
 #include "config.h"
 
+#ifdef AEROSENTRY_BOARD_8DI8RO
+/* ========================================================================
+   RELAY DRIVER — TCA9554 on the 8DI-8RO (src/relay_tca9554.cpp)
+   RO1 pump, RO2 heater, RO3 fan, RO4/RO5 the two valves (setChannel), RO6
+   panel power on its NC contact (setPanelPowerCut, src/panel_power.cpp only),
+   RO7/RO8 AUX, never driven. Map: include/board_8di8ro.h.
+   ======================================================================== */
+
+class RelayDriver {
+public:
+    RelayDriver();
+
+    /* Outputs 0x00, then every pin an output; read back. True on success. */
+    bool begin();
+    bool isReady() const { return _initialized; }
+
+    /* channel is a bit (RO1 = 0). Bits outside RELAY_ALLOWED_MASK are ignored. */
+    void setChannel(uint8_t channel, bool on);
+
+    void pumpOn();
+    void pumpOff();
+    void heaterOn();
+    void heaterOff();
+    void fanOn();
+    void fanOff();
+    void valveToOn();
+    void valveToOff();
+    void valveFromOn();
+    void valveFromOff();
+
+    /* Everything off, RO6 included (= panel powered); ends a test pulse. */
+    void allOff();
+
+    /* RO6: true cuts the panel's 12 V (NC contact). */
+    void setPanelPowerCut(bool cut);
+
+    /* One relay on for ms, then the cycle outputs again (Admin relay test, idle only). */
+    bool testPulseStart(uint8_t port, uint8_t bit, uint32_t ms);
+    bool testActive() const { return _testActive; }
+
+    /* What the firmware is driving right now (bit 0 = RO1), test pulse included. */
+    uint8_t commandedPort0() const { return wanted(); }
+    uint8_t commandedPort1() const { return 0x00; }
+
+    /* Ends a test pulse, checks the chip every RELAY_VERIFY_MS, retries after a fault. Call every loop. */
+    void update();
+
+    /* The chip did not take or hold the outputs twice in a row (stop S23). Clears once it confirms again. */
+    bool faulted() const { return _fault; }
+
+private:
+    uint8_t _state;     // cycle outputs (RELAY_ALLOWED_MASK bits)
+    bool _panelCut;     // RO6
+    bool _initialized;
+    bool _fault;
+    bool _testActive;
+    uint32_t _testStartMs;
+    uint32_t _testMs;
+    uint8_t _testPort0;
+    uint32_t _lastVerifyMs;
+
+    uint8_t wanted() const;
+    bool writeVerified(uint8_t value);
+    void applyState();
+};
+
+#else
 /* ========================================================================
    RELAY DRIVER — XL9535 8-channel I2C expander
    K2 pump, K3 heater, K4 case fan, K5/K6 the two recharge valves.
@@ -55,6 +122,10 @@ public:
     /* Ends a test pulse when its time is up. Call every loop. */
     void update();
 
+    /* The 8DI-8RO driver reports a relay chip fault here (stop S23); this driver only writes and
+       cannot see one (the CH422G corrupts its reads). */
+    bool faulted() const { return false; }
+
     /* Read one register pair: 0x00 input (actual pin levels), 0x02 output,
        0x04 polarity, 0x06 config (0 = output). */
     bool readPair(uint8_t reg, uint8_t &port0, uint8_t &port1);
@@ -92,6 +163,7 @@ private:
     bool writePairChecked(uint8_t reg, uint8_t port0, uint8_t port1);
     void applyState();
 };
+#endif  // AEROSENTRY_BOARD_8DI8RO
 
 extern RelayDriver relay;
 

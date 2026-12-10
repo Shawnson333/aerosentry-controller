@@ -89,6 +89,32 @@ public:
         return true;
     }
 
+    /* read() in two halves for a loop that must not wait (8DI-8RO, 2026-12-10): start() sends the
+       measure command (0xFD, the only command it can send); collect(), SHT_MEASURE_MS or more later,
+       reads and checks the answer. Same rules as read(): a failure changes nothing unless the probe
+       no longer answers its address. Finding the probe the first time still waits (detect()). */
+    bool start(ShtBus& bus) {
+        if (_kind == ShtKind::NONE && !detect(bus)) return false;
+        static const uint8_t measure[1] = {0xFD};
+        if (bus.write(_address, measure, 1)) return true;
+        if (!bus.write(_address, nullptr, 0)) forget();
+        return false;
+    }
+
+    bool collect(ShtBus& bus, float& rh, float& tempC) {
+        if (_kind == ShtKind::NONE) return false;
+        uint8_t d[6];
+        if (bus.read(_address, d, 6) && shtCrc8(d, 2) == d[2] && shtCrc8(d + 3, 2) == d[5]) {
+            const uint16_t t = (uint16_t)((d[0] << 8) | d[1]);
+            const uint16_t h = (uint16_t)((d[3] << 8) | d[4]);
+            rh = clampRh(-6.0f + 125.0f * h / 65535.0f);
+            tempC = -45.0f + 175.0f * t / 65535.0f;
+            return true;
+        }
+        if (!bus.write(_address, nullptr, 0)) forget();
+        return false;
+    }
+
 private:
     static const uint8_t* serialCommand() { static const uint8_t c[1] = {0x89}; return c; }
     static float clampRh(float rh) { return rh < 0.0f ? 0.0f : (rh > 100.0f ? 100.0f : rh); }

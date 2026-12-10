@@ -24,6 +24,13 @@
    page ("Loop max") so the margin can be checked on the bench. */
 #define LOOP_WATCHDOG_ENABLED   1
 
+#ifdef AEROSENTRY_BOARD_8DI8RO
+/* --- 8DI-8RO controller build: pins, addresses, relay map (2026-12-10) --- */
+#include "board_8di8ro.h"
+#define HEATER_RELAY_NAME   "RO2"
+#define RELAY_LABEL         "RO"
+#define VENT_PRESSURE_UNIT  "x0.1 Pa"
+#else
 /* --- I2C Bus (shared by display + relay expander + RTC) --- */
 #define I2C_SDA_PIN     8
 #define I2C_SCL_PIN     9
@@ -85,6 +92,10 @@
                              (1 << RELAY_BIT_HEATER) | (1 << RELAY_BIT_FAN) | \
                              (1 << RELAY_BIT_VALVE_TO) | (1 << RELAY_BIT_VALVE_FROM) | \
                              (1 << RELAY_BIT_AUX_AC1) | (1 << RELAY_BIT_AUX_AC2))
+#define HEATER_RELAY_NAME   "K3"
+#define RELAY_LABEL         "K"
+#define VENT_PRESSURE_UNIT  "raw"
+#endif  // AEROSENTRY_BOARD_8DI8RO
 
 /* --- Remote control (user decision 2026-11-24) ---
    Starts are accepted only from the radio bridge Heltec. Its MAC is the
@@ -105,6 +116,10 @@
 #define PANEL_LOSS_MS               30000UL  // no panel request this long: E01 logged, the cycle carries on
 #define PANEL_DIAG_INTERVAL_MS      1000UL   // Admin lines at most this often (only while the panel asks)
 #define PANEL_CMD_HISTORY           8        // applied command ids remembered: a resent one is never applied twice
+/* RO6 panel power reset, 8DI-8RO only (user, 2026-12-10): after PANEL_LOSS_MS the panel's 12 V is cut for
+   PANEL_RESET_OFF_MS (event E02), then again no sooner than PANEL_RESET_RETRY_MS while the link stays down. */
+#define PANEL_RESET_OFF_MS          3000UL
+#define PANEL_RESET_RETRY_MS        120000UL
 /* Panel side (4.3 Type B, Waveshare's 02_RS485_Test: Serial1, RX 43, TX 44, automatic direction). */
 #define PANEL_RS485_RX_PIN          43
 #define PANEL_RS485_TX_PIN          44
@@ -224,14 +239,24 @@
    pressure reading (S08 if it goes missing). Cool down and safety pulses
    are judged too. */
 #define VENT_PRESSURE_CHECK_ENABLED  1
+#ifdef AEROSENTRY_BOARD_8DI8RO
+/* SEN0343 in 0.1 Pa on the datasheet scale (about 3.1x low against the water column, 2026-12-09). User,
+   2026-12-10: start the first AC test with these and confirm them from the live serial data ("P" lines and
+   "Vent pressure raw" pulse lines). Basis: old normal pulses were about 35-115 real Pa, 11-37 on this scale. */
+#define VENT_PRESSURE_MIN_STEP      50      // 5 Pa
+#define VENT_PRESSURE_BLOCKED_STEP  4500    // 450 Pa, near the 500 Pa full scale
+#define VENT_REF_MAX_SPREAD         30      // 3 Pa
+#else
 #define VENT_PRESSURE_MIN_STEP      20000   // Raw counts a pulse must rise above the pump-off reference just before it (user, 2026-12-09: 20000 is the HX711 gate; it was 10000 from 2026-11-25 over a suspected problem. A wrong valve gives ~2000)
 #define VENT_PRESSURE_BLOCKED_STEP  500000  // A rise this big means the vent line is blocked (S20), not flowing
+#define VENT_REF_MAX_SPREAD         8000    // HX711 counts the pump-off readings must agree within, or the pulse waits
+#endif
 /* Reference taken before every pump pulse (2026-11-25): the median of the pump-off readings from the last
    VENT_REF_WINDOW_MS. It replaces the running average, which drifted away from the real idle level as the
    chamber heated and made good pulses look short. */
 #define VENT_REF_WINDOW_MS          6000UL  // Use pump-off readings this recent
 #define VENT_REF_MIN_SAMPLES        3       // ...and need at least this many
-#define VENT_REF_MAX_SPREAD         8000    // ...that agree within this many counts, or the pulse waits
+// VENT_REF_MAX_SPREAD (per board, above): ...that agree within this much, or the pulse waits
 #define VENT_REF_WAIT_MAX_MS        120000UL // Unsteady this long: fail closed (S21)
 /* Pulses are judged on the median of their readings since 2026-12-10 (user: one bad reading must neither stop
    the cycle nor hide a fault). The purge's running check uses the median of the newest readings. */

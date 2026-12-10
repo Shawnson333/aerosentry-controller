@@ -23,8 +23,20 @@ static inline struct tm* localtime_r(const time_t* when, struct tm* out) {
 typedef bool boolean;
 
 extern uint32_t hostNowMs;
+extern uint32_t hostDelayMs;  // every delay() since boot, so a test can see a loop pass that waited
 inline uint32_t millis() { return hostNowMs; }
-inline void delay(uint32_t ms) { hostNowMs += ms; }
+inline void delay(uint32_t ms) { hostNowMs += ms; hostDelayMs += ms; }
+inline void delayMicroseconds(uint32_t) {}
+
+/* GPIO: only the 8DI-8RO's mux RESET line uses it. */
+#define OUTPUT 1
+#define INPUT 0
+#define HIGH 1
+#define LOW 0
+extern int hostMuxResetLevel;
+extern uint32_t hostMuxResetPulses;
+void pinMode(int pin, int mode);
+void digitalWrite(int pin, int level);
 float temperatureRead();
 
 #define F(x) (x)

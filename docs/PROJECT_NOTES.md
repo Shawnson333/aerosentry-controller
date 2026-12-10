@@ -1237,3 +1237,37 @@ in 2 min and 104 F in 5 min; 175 F start rose 43 F in 2 min; 222 F start rose 17
   plateau at 2 h; a ratio falling 18% an hour is not a plateau and ends near 5.8 h; ambient lost after 20 min falls
   back to the 15% rule) and the max-time scenario now checks 16 h. The first two fail with the ratio rule disabled.
 - **Not verified on hardware.** The numbers are starting points (user): tune them from the ratio lines.
+
+## 2026-12-10: 8DI-8RO controller build, env controller-8di8ro (step 4 commit 4b; built, host-tested, NOT flashed)
+- New env `controller-8di8ro` (`-DAEROSENTRY_BOARD_8DI8RO`, flash 4 MB dio as the bring-up; 802 KB of 1.31 MB,
+  15.7% RAM). `src/controller_main.cpp`: relays off first, sensors and ESP-NOW (bridge only), logger, clock, run
+  state (S18), state machine, RS485 panel server on Serial1 (TX 17, RX 18), RO6 watch, loop watchdog. No LVGL.
+- `include/board_8di8ro.h`: pins, addresses, relay map (RO1 pump, RO2 heater, RO3 fan, RO4/RO5 valves, RO6 panel
+  power, RO7/RO8 never), bus timings. `config.h` includes it in place of its 4.3 section; vent thresholds per
+  board (8DI-8RO in 0.1 Pa: min step 50, blocked 4500, reference spread 30, user: confirm on the first AC test).
+- `src/relay_tca9554.cpp`: output 0x00 before config at begin; every write read back (output and config), one
+  retry, then the fault latch; a check every `RELAY_VERIFY_MS` catches a chip that reset on its own (restored, no
+  stop) or lost its outputs. New stop **S23 RELAY_DRIVER_FAULT**: immediate stop, starts refused until the chip
+  confirms all off (rewritten every `RELAY_FAULT_RETRY_MS`). It cannot see a failed relay coil or contact.
+- `src/rtc_pcf85063.cpp` behind `include/rtc_chip.h`: OS flag or STOP bit = time not trusted (NVS fallback, as the
+  DS3231 OSF); a write clears both and keeps 24 h mode.
+- `src/sensors_i2c.cpp`: non-blocking start/collect jobs on Wire1 through the mux (pressure every 200 ms, the rest
+  every 1 s; `ShtProbe::start/collect` added, still only 0xFD). Pressure stored as 0.1 Pa (datasheet scale, no
+  3.1x correction), one `P <ms> <0.1 Pa>` line per reading and a `Sensors` line a second. New stop
+  **S24 SENSOR_BUS_FAILED** when the mux is silent (replaces S04 on this board). Probe drying runs here with the
+  same `ProbeHeater` limits as the sensor node; `heaterPulseStart()` is the only heater command path.
+- `src/panel_power.cpp`: RO6 cuts the panel's 12 V for 3 s after E01 (event **E02 PANEL_POWER_RESET**), retried
+  every 2 min while the link stays down; `allOff()` also powers the panel.
+- Shared code, no 4.3 behavior change except texts: `relay.faulted()` (always false on the 4.3), S19's relay name
+  per board, Admin relay line `RO1..RO8` on the 8DI-8RO, vent reference ring 32 (the 6 s window still limits the
+  4.3 to about 6 readings).
+- Host sim: `tools/host_test.py --board 8di8ro` builds the 8DI-8RO sources against register-level fakes of the
+  TCA9554, PCF85063, mux, three SHT40s (NACK a read before 8.3 ms, count heater commands), SEN0343 and ADS1115
+  (`test/host/fakes_8di8ro.cpp`). 11 scenarios, 76 checks, 0 failures: boot order, readings scaled with no early
+  read and no waiting pass, S23, chip self-reset, S24, local probe drying and the hot-probe refusal, PCF85063,
+  RO6/E02 timing, S20 and S09 in Pa, a full recharge ended by the water ratio. Four deliberate breaks (config
+  before output, no read-back check, pressure read too early, RO6 ignoring the link) were each caught.
+- **Not verified on hardware: all of it.** Also unverified: the PCF85063 Control_1 bits (datasheet memory, not
+  read on the chip), the 20 ms Wire timeouts on the real buses, the SHT40 heater driven from this board, the RS485
+  reply time with this loop, and five `P` lines a second on the USB log. GPIO 21 (mux reset) vs the TF card CS is
+  still open.

@@ -30,8 +30,10 @@ ProbeCare care[2] = {
     {Probe::FROM_ENGINE, "From-Engine", 0, 0, 0, 0, 0, 0, 0, NAN, false, 0, 0},
 };
 uint8_t nextSeq = 1;
+#ifndef AEROSENTRY_BOARD_8DI8RO
 bool peerAdded = false;
 const uint8_t nodeMac[6] = SENSOR_NODE_MAC;
+#endif
 
 ProbeCare& careFor(Probe probe) { return probe == Probe::FROM_ENGINE ? care[1] : care[0]; }
 
@@ -59,6 +61,18 @@ uint32_t driedAgeMs(Probe probe) {
 }
 
 bool sendRequest(ProbeCare& c) {
+#ifdef AEROSENTRY_BOARD_8DI8RO
+    // The probes are on this board's sensor bus: the request goes straight to its ProbeHeater.
+    ProbeHeatRequest local = {};
+    local.magic = AEROSENTRY_HEAT_MAGIC;
+    local.probe = (uint8_t)c.probe;
+    local.pulses = c.pendingPulses;
+    local.seq = c.pendingSeq;
+    c.sends++;
+    c.lastSendMs = millis();
+    sensorsHeatRequest(local);
+    return true;
+#else
     if (!peerAdded) {
         esp_now_peer_info_t peer = {};
         memcpy(peer.peer_addr, nodeMac, 6);
@@ -76,6 +90,7 @@ bool sendRequest(ProbeCare& c) {
     c.sends++;
     c.lastSendMs = millis();
     return esp_now_send(nodeMac, (const uint8_t*)&request, sizeof(request)) == ESP_OK;
+#endif
 }
 
 /* R2 / R3: how often this probe should be dried right now (0 = not needed). */

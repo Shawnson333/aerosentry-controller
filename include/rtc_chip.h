@@ -1,10 +1,12 @@
 #pragma once
 
+#include <Arduino.h>  // localtime_r (the host stub supplies it on MinGW)
 #include <stdint.h>
 #include <time.h>
 
 /* The battery-backed RTC chip behind src/system_clock.cpp. One implementation per board:
-   src/rtc_ds3231.cpp (Waveshare 4.3, DS3231M at 0x68). Every function talks to the chip
+   src/rtc_ds3231.cpp (Waveshare 4.3, DS3231M at 0x68), src/rtc_pcf85063.cpp (8DI-8RO, PCF85063 at 0x51).
+   Every function talks to the chip
    on Wire; system_clock.cpp keeps the software clock, the flash fallback and the messages. */
 
 const char *rtcChipName();

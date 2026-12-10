@@ -56,4 +56,11 @@ bool pressureReady();
 // Ambient reading valid and no older than SAMPLE_MAX_AGE_MS (only the recharge end rule uses it).
 bool ambientReady();
 
+#ifdef AEROSENTRY_BOARD_8DI8RO
+#include "probe_heat.h"
+/* 8DI-8RO: probe care's heat request, taken by the local ProbeHeater as the sensor node took it
+   (each seq once; echoed in sensors.heatAck). src/sensors_i2c.cpp. */
+void sensorsHeatRequest(const ProbeHeatRequest &request);
+#endif
+
 #endif // SENSORS_H

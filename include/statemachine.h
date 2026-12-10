@@ -67,6 +67,8 @@ enum class StopReason : uint8_t {
     VENT_BLOCKED       = 20,  // Pump pulse raised the vent pressure far too much: line blocked or valve closed
     VENT_UNSTABLE      = 21,  // Vent pressure never steady enough to take a pump-off reference
     ADMIN_STOP         = 22,  // Admin > End cycle (bench tests only): everything off at once, no cool down
+    RELAY_DRIVER_FAULT = 23,  // 8DI-8RO: the TCA9554 did not take or hold the outputs (write or read-back failed twice)
+    SENSOR_BUS_FAILED  = 24,  // 8DI-8RO: the sensor bus mux stopped answering (every sensor at once)
 };
 
 /* Stable upper-case name for a stop code, e.g. "VALVE_SUSPECT". */
@@ -187,7 +189,7 @@ private:
     uint16_t _ventBadPulses;        // Pulses that showed no step (one stops the cycle)
     // Recent pump-OFF readings (2026-11-25), newest overwrite oldest. The median of the ones
     // from the last VENT_REF_WINDOW_MS is the reference for the next pulse.
-    static const uint8_t VENT_REF_RING = 8;
+    static const uint8_t VENT_REF_RING = 32;  // VENT_REF_WINDOW_MS of readings at 5 Hz (8DI-8RO); about 6 at 1 Hz (4.3)
     uint8_t _ventRefCount;
     uint8_t _ventRefHead;
     uint32_t _ventRefLastStamp;     // sensors.pressureTimestamp of the last stored reading

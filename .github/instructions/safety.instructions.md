@@ -1,5 +1,5 @@
 ---
-applyTo: "src/statemachine.cpp,include/statemachine.h,src/relay.cpp,include/relay.h,src/sensors.cpp,src/radio_link.cpp,include/config.h"
+applyTo: "src/statemachine.cpp,include/statemachine.h,src/relay.cpp,src/relay_tca9554.cpp,include/relay.h,src/sensors.cpp,src/sensors_i2c.cpp,src/panel_power.cpp,src/radio_link.cpp,include/config.h,include/board_8di8ro.h"
 ---
 # Safety and logic rules
 A mistake here can overheat the heater or push wet air into an engine. Values live in `include/config.h`; this file names them.
@@ -12,8 +12,10 @@ A mistake here can overheat the heater or push wet air into an engine. Values li
 - Recharge: target `RECHARGE_TARGET_TEMP_F` with `RECHARGE_TEMP_HYSTERESIS_F`; the hot phase ends on the water ratio rule (`RECHARGE_MIN_HOT_MS`, `RECHARGE_END_RATIO`, plateau) when an ambient reading is fresh, else on `RECHARGE_GOOD_CYCLES` samples at or below `RECHARGE_TARGET_RH`; `RECHARGE_MAX_MS` (16 h, user 2026-12-10) counted from first reaching the target; `RECHARGE_HEATUP_MAX_MS` backstop; cool down with valves open until `RECHARGE_FAILED_FAN_TEMP_F` or `RECHARGE_COOLDOWN_MS`; then `SAFETY_SAMPLE_COUNT` safety samples at or below `RECHARGE_TARGET_RH`.
 - Recharge ignores the saturation stop (`SAT_LIMIT_RH`); purge, manual and auto keep it.
 - Remote: no remote Recharge, starts only from the bridge MAC, remote dryer starts never arm Auto Recharge, remote commands never change settings unless a start is accepted. STOP is accepted from any sender.
-- The loop watchdog stays on (`LOOP_WATCHDOG_ENABLED`). `setup()` turns the relays off before anything else.
-- STOP always works. Every stop path ends in `relay.allOff()`. Only `applyOutputs()`, the stop paths and the idle-only Admin relay test write relays; mode code sets intent flags.
+- The loop watchdog stays on (`LOOP_WATCHDOG_ENABLED`). `setup()` turns the relays off before anything else (8DI-8RO: TCA9554 output 0x00 written before the pins become outputs).
+- STOP always works. Every stop path ends in `relay.allOff()`. Only `applyOutputs()`, the stop paths and the idle-only Admin relay test write relays; mode code sets intent flags. On the 8DI-8RO, `src/panel_power.cpp` also writes RO6 (panel power, NC contact, no load; user 2026-12-10), only through `relay.setPanelPowerCut()`; cycles can never drive RO6, RO7 or RO8 (`RELAY_ALLOWED_MASK`).
+- 8DI-8RO relay faults (S23): every TCA9554 write is read back; a fault stops the cycle at once and refuses starts until the chip confirms all off. Never trust outputs that did not read back.
+- 8DI-8RO sensors: no loop pass waits for a conversion (`src/sensors_i2c.cpp` start/collect jobs; the RS485 reply deadline is 50 ms). The SHT40 heater is sent only by `heaterPulseStart()` when `ProbeHeater` says a pulse is due; `shtWords()` keeps refusing every heater command.
 
 ## Stop codes
 - Every failure has its own `StopReason`, never renumbered or reused. A new cause takes the next free number, gets a `STOP_TEXTS` entry, a `Stop:` serial line and a log entry, and a row in `docs/ERROR_CODES.md`.

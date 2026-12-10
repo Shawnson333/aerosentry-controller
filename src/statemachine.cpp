@@ -72,10 +72,12 @@ static const StopText STOP_TEXTS[] = {
     /* 16 */ {"RECHARGE_COMPLETE",  "Recharge complete.",                      nullptr},
     /* 17 */ {"RECHARGE_MAX_TIME",  "Recharge reached its time limit.",        "The desiccant may not be fully dry. Consider another Recharge."},
     /* 18 */ {"CONTROLLER_RESTART", "Controller restarted unexpectedly.",      "All outputs were off at restart. Check the unit before starting again."},
-    /* 19 */ {"HEATER_NO_RISE",     "Heater not heating.",                     "Check the heater mat, its fuse, its relay (K3) and the thermistor."},
+    /* 19 */ {"HEATER_NO_RISE",     "Heater not heating.",                     "Check the heater mat, its fuse, its relay (" HEATER_RELAY_NAME ") and the thermistor."},
     /* 20 */ {"VENT_BLOCKED",       "Vent line blocked.",                      "Check the vent line and outlet for a blockage or a closed valve."},
     /* 21 */ {"VENT_UNSTABLE",      "Vent pressure not steady.",               "Check the pressure module, its tube and cable, and the vent line."},
     /* 22 */ {"ADMIN_STOP",         "Ended from Admin.",                       nullptr},
+    /* 23 */ {"RELAY_DRIVER_FAULT", "Relay driver fault.",                     "Outputs may not be what the controller set. Check the controller board; cut the power if a load stays on."},
+    /* 24 */ {"SENSOR_BUS_FAILED",  "Sensor bus not responding.",              "Check the sensor bus cable, the mux board and its 3.3 V."},
 };
 
 static const StopText& stopText(StopReason reason) {
@@ -103,6 +105,12 @@ static void defaultStopDetail(StopReason reason, char* buf, size_t size) {
             break;
         case StopReason::TO_ENGINE_LOST:
             snprintf(buf, size, "No valid To-Engine reading for %lu s.", graceSeconds);
+            break;
+        case StopReason::RELAY_DRIVER_FAULT:
+            snprintf(buf, size, "The relay chip did not confirm the outputs twice in a row. All off is being retried.");
+            break;
+        case StopReason::SENSOR_BUS_FAILED:
+            snprintf(buf, size, "The sensor bus mux did not answer for %lu s, even after a reset.", graceSeconds);
             break;
         case StopReason::FROM_ENGINE_LOST:
             snprintf(buf, size, "No valid From-Engine reading for %lu s.", graceSeconds);
@@ -387,6 +395,9 @@ bool StateMachine::handleCommand() {
 }
 
 void StateMachine::update() {
+    // S23 (8DI-8RO): the relay chip did not take or hold the outputs. Stop at once, no cool
+    // down (it could not be driven); the driver keeps writing all off until the chip confirms.
+    if (relay.faulted() && _mode != SystemMode::IDLE) stopWith(StopReason::RELAY_DRIVER_FAULT);
     checkThermal();
     trackVentReference();
     if (handleCommand()) {
@@ -445,6 +456,7 @@ const char* StateMachine::startBlockReason(Command cmd, CommandSource source) co
         return "Invalid start.";
     }
     if (_mode != SystemMode::IDLE) return "A cycle is already running.";
+    if (relay.faulted()) return "Relay driver fault: the outputs did not read back.\nCheck the controller board.";
     if (relay.testActive()) {
         static char text[80];
         snprintf(text, sizeof(text), "A relay test pulse is running.\nWait %lu seconds and try again.",
@@ -1347,7 +1359,11 @@ void StateMachine::checkThermal() {
 /* Which required sensor is missing, for the stop code. A silent sensor node
    beats a single missing probe because it explains all of them. */
 StopReason StateMachine::sensorLossReason() const {
+#ifdef AEROSENTRY_BOARD_8DI8RO
+    if (!sensorPacketFresh()) return StopReason::SENSOR_BUS_FAILED;  // the mux, not one probe
+#else
     if (!sensorPacketFresh()) return StopReason::SENSOR_NODE_SILENT;
+#endif
     if (!toEngineReady()) return StopReason::TO_ENGINE_LOST;
     switch (_mode) {
         case SystemMode::DRYER_AUTO:

@@ -10,6 +10,7 @@ The compiler is PlatformIO's MinGW package. Install it once with:
 Usage:
     python tools/host_test.py          # build and run, print failures only
     python tools/host_test.py -v       # also print the controller's serial log
+    python tools/host_test.py --board 8di8ro   # the 8DI-8RO build (test/host/test_8di8ro.cpp)
 """
 import os
 import shutil
@@ -34,6 +35,36 @@ SOURCES = [
     "test/host/fakes.cpp",
     "test/host/test_controller.cpp",
 ]
+# The 8DI-8RO controller build (2026-12-10): the same state machine and panel code with the board's
+# I2C sensors, TCA9554 relays, PCF85063 RTC and RO6 panel power, against register-level fakes.
+SOURCES_8DI8RO = [
+    "src/statemachine.cpp",
+    "src/sensors_i2c.cpp",
+    "src/sensor_ready.cpp",
+    "src/espnow_rx.cpp",
+    "src/relay_tca9554.cpp",
+    "src/rtc_pcf85063.cpp",
+    "src/radio_link.cpp",
+    "src/logging.cpp",
+    "src/probe_care.cpp",
+    "src/panel_direct.cpp",
+    "src/panel_server.cpp",
+    "src/panel_power.cpp",
+    "test/host/fakes.cpp",
+    "test/host/fakes_8di8ro.cpp",
+    "test/host/test_8di8ro.cpp",
+]
+
+
+def board_args(argv):
+    """(board, the rest of argv). --board 8di8ro selects the 8DI-8RO build; the rest goes to the test."""
+    rest = list(argv)
+    if "--board" in rest:
+        at = rest.index("--board")
+        board = rest[at + 1] if at + 1 < len(rest) else ""
+        del rest[at:at + 2]
+        return board, rest
+    return "4.3", rest
 
 
 def find_compiler():
@@ -60,12 +91,18 @@ def main():
     exe = out_dir / ("host_test.exe" if os.name == "nt" else "host_test")
     env = dict(os.environ)
     env["PATH"] = str(compiler.parent) + os.pathsep + env.get("PATH", "")
+    board, rest = board_args(sys.argv[1:])
+    if board not in ("4.3", "8di8ro"):
+        print("Unknown --board", board, "(use 8di8ro)")
+        return 2
+    sources = SOURCES_8DI8RO if board == "8di8ro" else SOURCES
+    defines = ["-DAEROSENTRY_BOARD_8DI8RO"] if board == "8di8ro" else []
     command = [
-        str(compiler), "-std=gnu++14", "-O2", "-Wall", "-Wextra", "-Wno-unused-parameter",
+        str(compiler), "-std=gnu++14", "-O2", "-Wall", "-Wextra", "-Wno-unused-parameter", *defines,
         "-I", str(ROOT / "test/host/stubs"),
         "-I", str(ROOT / "include"),
         "-I", str(ROOT / "common"),
-        *[str(ROOT / source) for source in SOURCES],
+        *[str(ROOT / source) for source in sources],
         "-o", str(exe),
     ]
     try:
@@ -73,7 +110,7 @@ def main():
         build = subprocess.run(command, env=env)
         if build.returncode != 0:
             return build.returncode
-        run = subprocess.run([str(exe), *sys.argv[1:]], env=env)
+        run = subprocess.run([str(exe), *rest], env=env)
         return run.returncode
     finally:
         shutil.rmtree(out_dir, ignore_errors=True)
