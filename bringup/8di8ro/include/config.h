@@ -27,8 +27,8 @@
 #define ADS1115_ADDR        0x48
 #define LWLP_ADDR           0x00
 
-/* Chamber NTC on the ADS1115: 3V3 -- NTC -- A0 -- 10k -- GND, and A1 tied to 3V3.
-   The ratio A0/A1 cancels the supply voltage. */
+/* Chamber NTC on the Adafruit ADS1115 (as wired, user 2026-12-09): A- (AGND) -- NTC -- A0 -- 10k -- A+ (AVDD,
+   3V3), and A1 tied to A+. NTC on the low side. The ratio A0/A1 cancels the supply voltage. */
 #define NTC_SERIES_OHMS     10000.0f
 #define NTC_R0_OHMS         100000.0f
 #define NTC_BETA            3950.0f

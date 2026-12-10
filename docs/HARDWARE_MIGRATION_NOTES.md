@@ -220,7 +220,7 @@ header has a 5 V pin and how much current the board's 3V3 can spare.
 
 TCA9548A at 0x70 (A0-A2 to GND) is the only device on the main side. Channels: 0 To-Engine SHT40, 1 From-Engine
 SHT40, 2 ambient (SHT40 or SHT31, user still choosing; mount away from the unit's heat), 3 SEN0343 alone (address
-0x00), 4 ADS1115 (ADDR to GND, 0x48), 5-7 spare. ADS1115: 3V3 - NTC - A0 - 10k - GND, and A1 to 3V3 (ratio
+0x00), 4 ADS1115 (ADDR to GND, 0x48), 5-7 spare. ADS1115: 3V3 - NTC - A0 - 10k - GND, and A1 to 3V3 (as built 2026-12-09: AGND - NTC - A0 - 10k - AVDD, see below; ratio
 cancels the supply). SEN0343 on 3V3 unless its board says 5 V is fine; port T (high) to the tee, bottom port open,
 sensor above the tee. Flyback diodes across the pump and both valve coils. Header pins unverified (image only).
 Bring-up firmware for this plan: bringup/8di8ro (builds; not flashed or run against hardware yet).
@@ -233,3 +233,11 @@ Channel pull-ups (user decision): none added for now, to keep assembly simple; t
 the housing that likely carries them. Through the mux a channel high may only reach about 2.4-2.6 V without its own
 pull-up (SHT40 needs about 2.3 V). If a channel reads unreliably (missed readings, CRC errors, scan gaps), the first
 fix is 10k SDA and SCL to 3V3 on that channel.
+
+## 2026-12-09: thermistor as built (user decision: firmware follows the wiring)
+
+Board is the Adafruit ADS1115 (rev C). Its header labels A+ = AVDD (3V3 through a ferrite) and A- = AGND. As built:
+A- -- NTC (100k, B3950) -- A0 -- 10k -- A+. The NTC is on the LOW side, the mirror of the plan above, so the
+firmware computes NTC = 10k * r / (1 - r) with r = A0 / A1. Same resolution and the same open/short detection either
+way. A1 must be tied to A+ for the ratio; on 2026-12-09 it read 0.72 V (not connected).
+

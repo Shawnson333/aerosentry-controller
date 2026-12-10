@@ -325,8 +325,8 @@ static ChamberReading readChamber() {
     if (!adsReadVolts(0, c.ntcVolts) || !adsReadVolts(1, c.railVolts)) return c;
     c.state = 2;
     if (c.railVolts < 2.5f || c.ntcVolts <= 0.02f || c.ntcVolts >= c.railVolts - 0.02f) return c;
-    const float ratio = c.ntcVolts / c.railVolts;               // 10k / (NTC + 10k)
-    c.ohms = NTC_SERIES_OHMS * (1.0f / ratio - 1.0f);
+    const float ratio = c.ntcVolts / c.railVolts;               // NTC / (NTC + 10k), NTC on the low side
+    c.ohms = NTC_SERIES_OHMS * ratio / (1.0f - ratio);
     const float invK = 1.0f / (NTC_T0_C + 273.15f) + logf(c.ohms / NTC_R0_OHMS) / NTC_BETA;
     c.tempC = 1.0f / invK - 273.15f;
     if (c.tempC < -20.0f || c.tempC > 150.0f) return c;
