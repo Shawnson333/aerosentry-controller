@@ -1098,8 +1098,9 @@ in 2 min and 104 F in 5 min; 175 F start rose 43 F in 2 min; 222 F start rose 17
 - Chamber NTC: the Adafruit ADS1115 is wired A- (AGND) - NTC - A0 - 10k - A+ (AVDD), NTC on the low side. User chose to
   keep it; the formula was flipped (fc54245). A1 jumpered to A+. Reads 61.3-61.9 F against the SHT40s' 60.8-63.0 F.
   On USB power the rail read 3.33 V, once 3.40 V; the ratio cancels most of it (0.6 F step).
-- RTC: B05 (oscillator stopped) at boot although a new rechargeable battery is fitted; set at 23:46. Power-cycle
-  check pending.
+- RTC: B05 (oscillator stopped) at boot although a new rechargeable battery is fitted; set at 23:46. After a USB
+  unplug (reset cause "power on") it kept time (23:58:28, same second as the PC) with no B05: the battery holds now.
+  The earlier B05 was most likely the battery arriving flat. Capture `2026-12-10-rtc-powercycle.txt`.
 - SEN0343 protocol checked against DFRobot_LWLP (GitHub): same address 0x00, command AA 00 80, 30 ms, 7 bytes,
   14-bit pressure. Their scale is +/-600 Pa (raw/16384*1200-600) against the datasheet's +/-500; their begin() takes a
   5-sample filtered zero and subtracts it. Bring-up still uses the datasheet scale.
