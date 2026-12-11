@@ -915,7 +915,7 @@ void StateMachine::updateRecharge(bool sensorsOk) {
         case RechargePhase::COOLDOWN: {
             _heaterOn = false;
             _fanOn = true;
-            // Cool down: heater off, case fan on, valves OPEN, pump 10 s every 10 min
+            // Cool down: heater off, case fan on, valves OPEN, pump 10 s ON / 60 s OFF
             // when the vent check can confirm it. Ends at 120 F or after 2 hours.
             // sensors.chamberTemp is Celsius, so convert before comparing. It was compared
             // to 120 as is, which is 248 F, so the cool down ended at once on every run.
@@ -1252,7 +1252,7 @@ void StateMachine::holdRechargeForSensors() {
     _pumpOn = false;
 }
 
-/* Cool down pump pulses (10 s every 10 min) push the hot, wet air out of the
+/* Cool down pump pulses (10 s ON, 60 s OFF) push the hot, wet air out of the
    vent. A pulse runs only when the vent pressure check can confirm the air is
    going outside, and it is judged like a recharge pulse. Without vent pressure
    the cool down runs on the case fan alone (user decision 2026-11-24). */

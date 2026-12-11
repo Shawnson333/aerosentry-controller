@@ -1328,3 +1328,14 @@ in 2 min and 104 F in 5 min; 175 F start rose 43 F in 2 min; 222 F start rose 17
 - User: the web app does not appear to work with this controller; not investigated. The full 4.3 host sim was not re-run.
 - **Not verified:** a full Recharge on this hardware, the water-ratio end on wet beads, the vent thresholds against a
   blocked tube, the pressure scale, the radio/bridge path.
+
+## 2026-12-11: cool-down pulses now 10 s ON / 60 s OFF (user decision; built, NOT flashed)
+- Why: the chamber thermistor now sits outside the mat and reads cooler than the beads (cool-down to 120 F took 16 min),
+  so the beads may still be giving off moisture when the mat reads 120 F. Same rhythm as the Recharge pulses.
+- Change: `RECHARGE_COOLDOWN_OFF_MS` (60 s) added; `RECHARGE_COOLDOWN_INTERVAL_MS` = ON + OFF (was 10 min). Own constants,
+  separate from `RECHARGE_PULSE_*`. Cool-down end rule unchanged: chamber at or below 120 F, or 2 h. Applies to the failure
+  cool down too. Max Recharge time confirmed 16 h (`RECHARGE_MAX_MS` 57,600,000, counted from first reaching target; only
+  the -24h env overrides it).
+- Host: the two cool-down pulse scenarios pass (--only); the full sim was not run. `controller-8di8ro` builds.
+- **Not verified:** on hardware; pulse count over a 2 h cool-down (up to about 100 pulses, each judged by the vent check);
+  whether 120 F on the mat is cool enough for the beads (the whole point of the capture).

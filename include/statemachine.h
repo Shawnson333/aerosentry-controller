@@ -205,7 +205,7 @@ private:
     int32_t _ventLastStep;          // Step of the last judged pulse, for the Admin page
     bool _ventLastStepValid;
     int32_t _ventLastRef;           // Reference of the last judged pulse, for the Admin page
-    uint32_t _cooldownWindow;       // Which 10 min cool down window the pulse logic is in
+    uint32_t _cooldownWindow;       // Which cool down pulse period the pulse logic is in
     bool _cooldownPulseRun;         // This window's cool down pulse is running
     uint32_t _purgeStartMs;         // When the post-safety vent purge began
     uint32_t _purgeLowSinceMs;      // When the running purge pressure first fell below the minimum step (0 = fine)

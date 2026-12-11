@@ -195,8 +195,13 @@
 #define RECHARGE_RAMP_ON_MS     30000UL    // Heat-up ramp: heater on 30 s
 #define RECHARGE_RAMP_OFF_MS    15000UL    // Heat-up ramp: heater off 15 s, until target is first reached
 #define RECHARGE_COOLDOWN_MS    7200000UL  // Recharge cool down, up to 2 hours (ends early at 120F), valves open loop
-#define RECHARGE_COOLDOWN_PULSE_ON_MS  10000UL  // Loose cooldown pulse: 10 s ON
-#define RECHARGE_COOLDOWN_INTERVAL_MS   600000UL // Loose cooldown pulse: every 10 min (10 min OFF)
+/* Cool down pulses (user, 2026-12-11; was 10 s every 10 min): the mat thermistor cools much faster than the beads,
+   so the exit air is still wet at 120 F. Same rhythm as the Recharge pulses, 10 s ON, 60 s OFF, until the chamber
+   reads RECHARGE_FAILED_FAN_TEMP_F. Kept separate from the RECHARGE_PULSE_* values on purpose: edit these two only.
+   The interval is one whole period (ON + OFF). */
+#define RECHARGE_COOLDOWN_PULSE_ON_MS  10000UL  // Cool down pulse: 10 s ON
+#define RECHARGE_COOLDOWN_OFF_MS       60000UL  // Cool down pulse: 60 s OFF
+#define RECHARGE_COOLDOWN_INTERVAL_MS  (RECHARGE_COOLDOWN_PULSE_ON_MS + RECHARGE_COOLDOWN_OFF_MS)
 #define SAFETY_PULSE_MS         10000UL    // Safety check pump run 10 sec
 #define SAFETY_SAMPLE_INTERVAL_MS 60000UL  // Safety check sample delay 1 min
 #define SAFETY_SAMPLE_COUNT     2          // Safety check runs twice

@@ -35,6 +35,9 @@ Branch `v1-beta` (main is older; not touched). Everything pushed 2026-12-11 (use
   vent) still to do; (5) the web app / ESP-NOW bridge does not appear to work with this controller (user,
   2026-12-11), not investigated, the bridge Heltec 10:BD:A3:5A:7C:94 may still be unplugged; (6) no sanity check at
   Purge/Dry start (user doubts it is worth a new failure path).
+- TO-DO (user, 2026-12-11, likely to do; REMIND the user when we look for outstanding items): add a second chamber
+  thermistor under the mat on a spare ADS1115 channel (log-only first; later maybe the cool-down end on the hotter of
+  the two, plus a disagreement/overtemp check = safety decision). Optional bench-only probe in the bead center for data.
 - Open: GPIO 21 may be the TF card CS (community template): mux RESET vs SD logging later. SEN0343 reads about 3.1x
   low against the water column (PROJECT_NOTES 2026-12-09), vent scale not calibrated; the full 4.3 host sim was not
   re-run after the valve split (the new scenario and the 8DI-8RO sim pass).
