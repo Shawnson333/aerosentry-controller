@@ -1306,3 +1306,25 @@ in 2 min and 104 F in 5 min; 175 F start rose 43 F in 2 min; 222 F start rose 17
   RS485 pull of the A wire: E01 30 s after the last request (10:21:58), RO6 on in the same instant, E02, RO6 off 3.00 s
   later, link back 10 s after the wire was re-seated; 3 bad frames and a 1 s flicker at re-seating (contact noise).
   **Not verified:** the panel did not power down (it runs from its own USB on the bench, not through RO6's NC contact).
+
+## 2026-12-11: first AC runs on the 8DI-8RO controller (pump, then a Recharge heat-up; user stopped it; nothing changed in code)
+- Stage 1, Purge with the pump on AC: relays 0x01 / 0x05 / 0x15 in order, Stop drops the valve then everything; mux ok on
+  all 342 Sensors lines, no S23 or S24; `P` baseline about 1.4 (0.1 Pa), pump on -5..+6; the +2 Pa blip at 10:31:14 was the
+  user touching the end of the vent line (shows how sensitive the SEN0343 is). RO6 reset repeated under AC: E01 at 30 s,
+  E02, 3.00 s cut, link back about 10 s after power returned (panel on 12 V only, so it really rebooted).
+- Recharge heat-up, heater load connected (10:40-10:50): chamber 59.8 F to 238 F at 2:30, held 233-245 F (peak 244.8 F,
+  target 240, soft stop 255), heater switched 32 times in 10 min. 7 vent pulses, all OK on the median: steps 319, 314,
+  328, 290, 345, 221 (0.1 Pa; min step 50, blocked 4500), reference spread 1-3. Water ratio 0.16 (cold start, beads
+  already dry) rising to 1.14 at 7 min hot; the `low N/3` counters were full from minute 2. No S19, S23, S24.
+- User Stop in a Recharge = failure path: cool-down with the pump pulsing 10 s every 10 min (the one at 10:50:02 was
+  skipped, no pump-off reference yet; the next ran at 11:00:02, step 274 OK), ended at 120 F after 16 min, then
+  `Stop: S01 USER_STOP`, no safety samples, desiccant lock stays set (this is the designed failure path).
+- From-Engine probe read 84% at 23.6 C (about 3.3x the ambient water content) during the cool-down with the pump off.
+- User hypothesis for recharges that never get low: moisture condenses on the uninsulated PPA-CF exit cap (dew point of
+  the exhaust is near or above hangar air temperature) and runs back into the beads. Next test: full Recharge with the
+  chamber vertical, exit down. User does not want hotter caps. Keep the pressure tee and valves above any water path.
+- `Wire.cpp requestFrom() Error -1`: 5 in the heater run, 3 of the first 4 within 16 ms after Heater ON, one 7 ms after a
+  pump-off. No stop, mux ok. Likely switching noise on the sensor bus; not investigated.
+- User: the web app does not appear to work with this controller; not investigated. The full 4.3 host sim was not re-run.
+- **Not verified:** a full Recharge on this hardware, the water-ratio end on wet beads, the vent thresholds against a
+  blocked tube, the pressure scale, the radio/bridge path.
