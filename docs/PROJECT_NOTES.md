@@ -1302,3 +1302,7 @@ in 2 min and 104 F in 5 min; 175 F start rose 43 F in 2 min; 222 F start rose 17
   `adminVisible` while another screen is active, so the refresh never ran again. Now loads first.
 - User on a Purge/Dry start sanity check (a few vent samples 2 s in to see the From valve is not stuck open): not built;
   the user doubts it is worth a new failure path. Recommendation recorded: skip it for now.
+- Bench 2026-12-11 (USB power only): Admin fixed (user saw it). Purge: RO1, RO3 and RO5 fired, RO4 quiet (user, by ear).
+  RS485 pull of the A wire: E01 30 s after the last request (10:21:58), RO6 on in the same instant, E02, RO6 off 3.00 s
+  later, link back 10 s after the wire was re-seated; 3 bad frames and a 1 s flicker at re-seating (contact noise).
+  **Not verified:** the panel did not power down (it runs from its own USB on the bench, not through RO6's NC contact).
