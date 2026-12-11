@@ -124,9 +124,11 @@ void uiShowAdmin() {
         lv_obj_set_style_text_font(backLabel, &lv_font_montserrat_20, 0);
     }
 
+    // Load first: uiAdminVisible() clears adminVisible while another screen is active, which
+    // left the body at the label's default "Text" for good (found on the 8DI-8RO panel, 2026-12-11).
     adminVisible = true;
-    uiUpdateAdmin();
     lv_scr_load(adminScreen);
+    uiUpdateAdmin();
 }
 
 void uiUpdateAdmin() {

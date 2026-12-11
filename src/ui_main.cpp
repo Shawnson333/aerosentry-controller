@@ -192,8 +192,8 @@ void uiUpdateOutputs(bool pumpOn, bool heaterOn, bool fanOn, bool valvesOpen, fl
     lv_label_set_text(outputLabel, buf);
 }
 
-/* One line under the buttons: only the readings the controller reported valid. Hidden when there are
-   none (the 4.3 single board has none). The vent reading is on the sensor's own scale. */
+/* One line under the buttons: ambient RH and temperature when the controller reports them valid. Hidden
+   otherwise (the 4.3 single board has none). Chamber and vent are Admin-only (user, 2026-12-11). */
 void uiUpdateExtras(const PanelStatus& st) {
     if (extrasLabel == nullptr) return;
     char buf[96];
@@ -202,12 +202,6 @@ void uiUpdateExtras(const PanelStatus& st) {
     if (st.ambientOk) {
         used += snprintf(buf + used, sizeof(buf) - used, "Ambient %.0f %%  %.0f F", st.ambientRH,
                          st.ambientC * 9.0f / 5.0f + 32.0f);
-    }
-    if (st.chamberOk && used < sizeof(buf)) {
-        used += snprintf(buf + used, sizeof(buf) - used, "%sChamber %.0f F", used ? "     " : "", st.chamberF);
-    }
-    if (st.ventOk && used < sizeof(buf)) {
-        used += snprintf(buf + used, sizeof(buf) - used, "%sVent %.1f Pa", used ? "     " : "", st.ventPa);
     }
     if (used == 0) {
         lv_obj_add_flag(extrasLabel, LV_OBJ_FLAG_HIDDEN);

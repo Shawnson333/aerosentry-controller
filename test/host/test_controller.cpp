@@ -597,6 +597,21 @@ static void testRemoteStop() {
     EXPECT(m.empty(), "a remote stop left a message: %s", m.c_str());
 }
 
+static void testPurgeOpensFromValveOnly() {
+    reset("Purge: From-Engine valve open to atmosphere, To-Engine valve closed; both closed after Stop");
+    Plant p;
+    runFor(p, 5000);
+    EXPECT(stateMachine.command(Command::START_PURGE), "purge start refused");
+    runFor(p, 3000);
+    EXPECT(pumpRelay(), "pump not on in Purge");
+    EXPECT(bit(hostRelayPort0(), RELAY_BIT_VALVE_FROM), "From valve not energized in Purge");
+    EXPECT(!bit(hostRelayPort0(), RELAY_BIT_VALVE_TO), "To valve energized in Purge");
+    stateMachine.command(Command::STOP);
+    runFor(p, 3000);
+    EXPECT(!bit(hostRelayPort0(), RELAY_BIT_VALVE_FROM), "From valve still energized after Stop");
+    EXPECT(!bit(hostRelayPort0(), RELAY_BIT_VALVE_TO), "To valve energized after Stop");
+}
+
 static void testFailureDuringSafetyCheck() {
     reset("Node silent during the safety check: stops S04 at once (already cooled)");
     Plant p; p.model = dryingModel;
@@ -1866,6 +1881,7 @@ int main(int argc, char** argv) {
     testAutoDryerSamples();
     testAutoRechargeBlocked();
     testRemoteStop();
+    testPurgeOpensFromValveOnly();
     testFailureDuringSafetyCheck();
     testMaxRunTime();
     testFlakyPressure();

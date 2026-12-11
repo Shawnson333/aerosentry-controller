@@ -1283,3 +1283,22 @@ in 2 min and 104 F in 5 min; 175 F start rose 43 F in 2 min; 222 F start rose 17
 - Host sim (8DI-8RO): a real PanelClient on the link shows the three readings and drops them when the sensor bus
   goes; caught with the ambient flag removed.
 - **Not seen on the display.** The line's position (y 438, below the buttons) is from the layout code only.
+
+## 2026-12-11: first flash of the 8DI-8RO controller + panel; Purge opens the From-Engine valve (user decisions; NOT flashed)
+- Flashed 2026-12-10 (user's go): COM11 `controller-8di8ro`, COM4 `panel-43`, link version 2. COM11 backed up and
+  verified first (`...\2026-12-10-before-controller-flash\8DI8RO-COM11`). Boot capture: sensors line a second, `P` lines
+  ~5 a second at 0 +/-1 Pa, link UP, 0 bad frames. User at the bench (USB power only): Purge clicked RO1 pump and RO3
+  fan (the fan follows the pump, as designed); the new screen line works. No log of the Purge itself (capture missed it).
+- Change: in Purge the From-Engine valve (RO5) is energized alone (open to atmosphere, valves wired NC), so the engine's
+  hot wet air is pushed out and not pulled into the chamber; the To-Engine valve (RO4) stays closed. Recharge still
+  moves both together. `applyOutputs()` tracks the From valve separately (`_appliedValveFrom`); log line
+  "From-Engine valve OPEN to atmosphere" / "CLOSED". Host: new 4.3 scenario, 8DI-8RO invariant J3 and restore mask updated.
+- Main screen line is now ambient RH and temperature only; chamber and vent are on the Admin screen only (user).
+- **Not verified:** RO5 on hardware (needs a Purge on the bench), whether the vent pressure reads sensibly in Purge with
+  only the From valve open, the Admin screen over the link (user reports raw data missing; not yet looked at), the full
+  4.3 host sim (only the new scenario ran; 8DI-8RO sim 82 checks, 0 failures), RO6 reset by pulling the RS485 pair.
+- Admin screen showed only the label default "Text" on the panel (user, 2026-12-11). Cause found in code, not yet seen
+  fixed on hardware: `uiShowAdmin()` called `uiUpdateAdmin()` before `lv_scr_load()`, and `uiAdminVisible()` clears
+  `adminVisible` while another screen is active, so the refresh never ran again. Now loads first.
+- User on a Purge/Dry start sanity check (a few vent samples 2 s in to see the From valve is not stuck open): not built;
+  the user doubts it is worth a new failure path. Recommendation recorded: skip it for now.

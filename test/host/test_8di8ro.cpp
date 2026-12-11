@@ -142,7 +142,9 @@ static void step(Plant8& p, uint32_t dt) {
                   "J2 recharge pump on without a recent vent pressure reading");
     }
     if (relayBit(RELAY_BIT_VALVE_TO) || relayBit(RELAY_BIT_VALVE_FROM)) {
-        invariant(mode == SystemMode::RECHARGE, "J3 valves energized outside recharge");
+        // Purge energizes the From-Engine valve alone (user, 2026-12-11); the To-Engine valve only in recharge.
+        invariant(mode == SystemMode::RECHARGE || (mode == SystemMode::PURGE && !relayBit(RELAY_BIT_VALVE_TO)),
+                  "J3 valves energized outside recharge");
     }
     if (!relay.testActive()) {
         if (mode == SystemMode::IDLE) {
@@ -277,7 +279,7 @@ static void testRelayChipResetRestored() {
     hostBoard.tca.drivenEver = 0;
     runFor(p, RELAY_VERIFY_MS + 200);
     EXPECT(pumpRelay(), "pump not restored");
-    EXPECT((hostBoard.tca.drivenEver & ~((1u << RELAY_BIT_PUMP) | (1u << RELAY_BIT_FAN))) == 0,
+    EXPECT((hostBoard.tca.drivenEver & ~((1u << RELAY_BIT_PUMP) | (1u << RELAY_BIT_FAN) | (1u << RELAY_BIT_VALVE_FROM))) == 0,
            "restoring drove 0x%02X (output must be written before config)", hostBoard.tca.drivenEver);
     EXPECT(!logHas("Stop: S23"), "a chip that answers again was stopped S23");
     EXPECT(stateMachine.mode() == SystemMode::PURGE, "purge did not carry on");

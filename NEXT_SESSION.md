@@ -25,15 +25,13 @@ Branch `v1-beta` (main is older; not touched). All of step 4 pushed 2026-12-10 (
   drying, RO6 reset E02, RS485 server on Serial1), median vent judging, water-ratio recharge end with
   `RECHARGE_MAX_MS` 16 h, panel link version 2 (ambient, chamber, vent on the screen). Checks: 4.3 sim and
   `tools/host_test.py --board 8di8ro`.
-- FLASH NOT DONE (user had said flash if all good, 2026-12-10): COM11 was locked by Windows ("Access is denied", no
-  process holding it; the Garmin Aviation Database Manager was running and may have grabbed it when esptool reset
-  the board; pnputil restart needs admin). Fix: unplug/replug the 8DI-8RO USB (or close Garmin first). COM4 backup
-  done and verified (Documents\AeroSentry firmware backups\2026-12-10-before-controller-flash); COM11 still to back
-  up (esptool read_flash 0x0 0x400000, then verify_flash).
-- Next: back up COM11, flash `controller-8di8ro` to COM11 and `panel-43` (link version 2) to COM4 together (never
-  one without the other: a version-1 panel shows "No link"); no AC: sensors, link, the new screen line, a Purge with relays clicking and no loads (check
-  the RO map by ear), RO6 by pulling the panel's RS485 for 30 s; then the first AC test for the vent thresholds
-  (`P` lines) and the water ratio (`Recharge ratio` lines). The boards still run the link test until then.
+- FLASHED 2026-12-10 (user's go): COM11 `controller-8di8ro`, COM4 `panel-43`, link version 2 (COM11 backup in
+  Documents\AeroSentry firmware backups6-12-10-before-controller-flash\8DI8RO-COM11). Bench, USB power only:
+  boot, sensors, `P` lines, link UP, ambient screen line OK; Purge clicked RO1 pump and RO3 fan. 2026-12-11: Purge now
+  also energizes RO5 (From valve open to atmosphere, RO4 stays off), main line is ambient only, Admin "Text" bug
+  fixed in code (PROJECT_NOTES 2026-12-11); reflashed together after that (see the notes for the result).
+- Next: RO6 by pulling the panel's RS485 for 30 s, then the first AC test for the vent thresholds (`P` lines) and
+  the water ratio (`Recharge ratio` lines).
 - Open: GPIO 21 may be the TF card CS (community template): mux RESET vs SD logging later. SEN0343 reads about 3.1x
   low against the water column (PROJECT_NOTES 2026-12-09); vent thresholds wait for pump pulses on the first AC test.
 

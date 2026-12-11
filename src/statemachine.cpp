@@ -240,6 +240,7 @@ StateMachine::StateMachine()
     , _chipTempC(NAN)
     , _valveEnergized(false)
     , _appliedValve(false)
+    , _appliedValveFrom(false)
     , _rechargeTriggeredByCycle(false)
     , _rechargeResumeMode(SystemMode::IDLE)
     , _rechargeFailure(false)
@@ -311,6 +312,7 @@ void StateMachine::begin() {
     _fanOn = false;
     _valveEnergized = false;
     _appliedValve = false;
+    _appliedValveFrom = false;
     _rechargeTriggeredByCycle = false;
     _rechargeResumeMode = SystemMode::IDLE;
     _rechargeFailure = false;
@@ -640,6 +642,7 @@ void StateMachine::stopWith(StopReason reason, const char* detail, bool afterCoo
     _fanOn = false;
     _valveEnergized = false;
     _appliedValve = false;
+    _appliedValveFrom = false;
     setValve(false);
     _inGracePeriod = false;
     _pendingCmd = Command::NONE;
@@ -1807,10 +1810,23 @@ void StateMachine::applyOutputs() {
         _appliedFan = _fanOn;
         Serial.println(_fanOn ? F("Case fan ON") : F("Case fan OFF"));
     }
+    // Purge opens the From-Engine valve alone (user, 2026-12-11): the pump then draws
+    // atmosphere in and the hot engine air is pushed out, not pulled into the chamber.
+    // Every other mode keeps the two valves together.
+    const bool fromWanted = _valveEnergized || _mode == SystemMode::PURGE;
     if (_valveEnergized != _appliedValve) {
-        setValve(_valveEnergized);
+        if (_valveEnergized) relay.valveToOn();
+        else relay.valveToOff();
         _appliedValve = _valveEnergized;
         Serial.println(_valveEnergized ? F("Valves OPEN loop") : F("Valves CLOSED loop"));
+    }
+    if (fromWanted != _appliedValveFrom) {
+        if (fromWanted) relay.valveFromOn();
+        else relay.valveFromOff();
+        _appliedValveFrom = fromWanted;
+        if (!_valveEnergized) {
+            Serial.println(fromWanted ? F("From-Engine valve OPEN to atmosphere") : F("From-Engine valve CLOSED"));
+        }
     }
 }
 

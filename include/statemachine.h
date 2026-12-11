@@ -173,6 +173,7 @@ private:
     float _chipTempC;
     bool _valveEnergized;
     bool _appliedValve;
+    bool _appliedValveFrom;
     bool _rechargeTriggeredByCycle; // true if recharge was triggered by saturation during dryer/auto
     SystemMode _rechargeResumeMode; // Cycle to resume after a successful auto recharge
     bool _rechargeFailure;          // true while running the failure cool down
