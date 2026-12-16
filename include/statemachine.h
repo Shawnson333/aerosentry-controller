@@ -1,6 +1,7 @@
 #ifndef STATEMACHINE_H
 #define STATEMACHINE_H
 
+#include "run_state.h"
 #include <Arduino.h>
 #include "config.h"
 #include "sensors.h"
@@ -114,6 +115,8 @@ public:
     /* Boot only: a cycle was running when the controller restarted. Queues
        the S18 message for the screen and logs it like any other stop. */
     void reportRestart(SystemMode interrupted, const char* cause);
+    /* After a planned recovery reset: pick the cycle up where it was (user, 2026-12-15). False = nothing resumed. */
+    bool resumeCycle(const ResumeRecord& record);
 
     SystemMode mode() const { return _mode; }
     bool isRunning() const { return _mode != SystemMode::IDLE; }
@@ -182,6 +185,8 @@ private:
        and the safety samples, and a pass clears the desiccant lock. A fault is still _rechargeFailure: cool down only. */
     enum class RechargeEnd : uint8_t { NONE, USER, USER_REMOTE, ADMIN };
     RechargeEnd _rechargeEnd;
+    uint8_t _resetsThisCycle = 0;       // recovery resets this cycle has used
+    bool _resumeCheckPending = false;   // after a resume: no heat until one vent-check pulse has been judged OK
     bool _soakDone = false;             // the first vent-check pulse and the heat soak are over
     uint32_t _pulsingStartMs = 0;       // millis() when the soak ended: the pump stages count from here
     /* One clean record per pulse cycle (2026-12-15): the last few clean To-Engine readings before a pulse, and the
@@ -260,6 +265,7 @@ private:
        valves venting outside first, like a failure cool down, then ends S01/S02. */
     void stopRecharge(StopReason reason);
     void beginGracefulEnd(RechargeEnd kind);
+    void planRecoveryReset();
     uint32_t stageWaitMs() const;
     void cycleTrack();
     void printCycleRecord(uint32_t pulseMs);

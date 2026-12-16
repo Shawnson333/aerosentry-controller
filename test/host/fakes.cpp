@@ -164,6 +164,17 @@ void runStateSave(SystemMode mode) {
     hostSavedRunMode = mode;
     hostRunStateWrites++;
 }
+ResumeRecord hostResume = {};
+bool hostResumeSaved = false;
+bool hostRestartRequested = false;
+void runStateSaveResume(const ResumeRecord& record) { hostResume = record; hostResumeSaved = true; }
+void runStateRestart() { hostRestartRequested = true; }
+bool runStateTakeResume(ResumeRecord& record) {
+    if (!hostResumeSaved) return false;
+    hostResumeSaved = false;
+    record = hostResume;
+    return true;
+}
 bool hostBeadsWet = false;  // the NVS desiccant lock; each scenario starts with it clear
 bool runStateBeadsWet() { return hostBeadsWet; }
 void runStateSetBeadsWet(bool wet) { hostBeadsWet = wet; }

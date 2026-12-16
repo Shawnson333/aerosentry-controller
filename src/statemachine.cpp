@@ -431,6 +431,13 @@ void StateMachine::update() {
             Serial.printf("Sensors back after %lu ms\n",
                           (unsigned long)(millis() - _sensorLostSinceMs));
         }
+#ifdef AEROSENTRY_BOARD_8DI8RO
+        if (_sensorLost && !_rechargeFailure && _resetsThisCycle < SENSOR_RESET_MAX_PER_CYCLE &&
+            millis() - _sensorLostSinceMs >= SENSOR_RESET_AFTER_MS) {
+            planRecoveryReset();  // restarts the chip; does not return on the board
+            return;
+        }
+#endif
         if (sensorsOk && _inGracePeriod && (millis() - _modeStartTime >= GRACE_MS)) {
             _inGracePeriod = false;
         }
@@ -567,6 +574,8 @@ void StateMachine::enterMode(SystemMode newMode) {
     _modeStartTime = millis();
     _phaseStartTime = _modeStartTime;
     _inGracePeriod = true;
+    _resetsThisCycle = 0;
+    _resumeCheckPending = false;
     _rechargeGoodCycles = 0;
     resetRechargeRatio();
     _stopMessage = nullptr;
@@ -838,6 +847,9 @@ void StateMachine::updateRecharge(bool sensorsOk) {
     if (cooling) {
         _heaterOn = false;
         _heaterCheckArmed = false;
+    } else if (_resumeCheckPending) {
+        _heaterOn = false;  // after a reset: no heat until one vent-check pulse has been judged OK
+        _heaterCheckArmed = false;
     } else {
         if (sensorsOk || chamberReady()) {
             regulateHeater();  // may hold the previous command briefly; never newly heats on a stale reading
@@ -890,6 +902,7 @@ void StateMachine::updateRecharge(bool sensorsOk) {
                 break;
             }
             if (_pulseCount < 255) _pulseCount++;
+            _resumeCheckPending = false;  // the vent path is proven again
             printCycleRecord(pulseMs);
             // R1: the probe was dried during the wait. A reading taken while it is
             // still heating or recovering is not counted either way.
@@ -1537,6 +1550,78 @@ void StateMachine::stopRecharge(StopReason reason) {
              RECHARGE_COOLDOWN_ABOVE_AMBIENT_F, (unsigned long)(RECHARGE_COOLDOWN_MS / 3600000UL),
              (unsigned long)(RECHARGE_PURGE_MS / 60000UL));
     _stopMessage = _stopText;
+}
+
+/* The sensors stayed lost for SENSOR_RESET_AFTER_MS: save the place of this cycle and restart the chip (user, 2026-12-15). */
+void StateMachine::planRecoveryReset() {
+    ResumeRecord r = {};
+    r.magic = RESUME_MAGIC;
+    r.mode = (uint8_t)_mode;
+    r.phase = (uint8_t)_rechargePhase;
+    r.pulseCount = _pulseCount;
+    r.soakDone = _soakDone ? 1 : 0;
+    r.chamberReached = _chamberReachedTarget ? 1 : 0;
+    r.timedOut = _rechargeTimedOut ? 1 : 0;
+    r.end = (uint8_t)_rechargeEnd;
+    r.triggeredByCycle = _rechargeTriggeredByCycle ? 1 : 0;
+    r.resumeMode = (uint8_t)_rechargeResumeMode;
+    r.resetsUsed = (uint8_t)(_resetsThisCycle + 1);
+    r.pulsingStarted = _pulsingStartMs != 0 ? 1 : 0;
+    r.hotMs = _chamberReachedTarget ? millis() - _chamberReachedMs : 0;
+    r.pulsingMs = _pulsingStartMs != 0 ? millis() - _pulsingStartMs : 0;
+    r.epoch = (uint32_t)systemClockEpoch();
+    Serial.printf("Event: E03 CONTROLLER_RESET - sensors lost for %lu s in %s, saving the cycle and restarting the controller (%u of %u)\n",
+                  (unsigned long)((millis() - _sensorLostSinceMs) / 1000UL), systemModeName(_mode),
+                  (unsigned)r.resetsUsed, (unsigned)SENSOR_RESET_MAX_PER_CYCLE);
+    _heaterOn = false;
+    _pumpOn = false;
+    _valveEnergized = false;
+    relay.allOff();
+    runStateSaveResume(r);
+    _resetsThisCycle = r.resetsUsed;  // the host build carries on after the "restart"; the board does not return
+    runStateRestart();
+}
+
+/* Pick a cycle up after a planned recovery reset. A hot Recharge goes back into the hot phase with the time it had,
+   with the heater held off until one vent-check pulse has been judged OK. The cool down, line purge and the samples
+   start again from the cool down (it ends at once when the chamber is already cool). Dryers and Purge start their
+   current cycle again. */
+bool StateMachine::resumeCycle(const ResumeRecord& r) {
+    if (_mode != SystemMode::IDLE || r.magic != RESUME_MAGIC) return false;
+    const SystemMode mode = (SystemMode)r.mode;
+    if (mode != SystemMode::PURGE && mode != SystemMode::DRYER_MANUAL && mode != SystemMode::DRYER_AUTO &&
+        mode != SystemMode::RECHARGE) {
+        return false;
+    }
+    enterMode(mode);
+    _resetsThisCycle = r.resetsUsed;
+    if (mode == SystemMode::RECHARGE) {
+        _rechargeEnd = (RechargeEnd)r.end;
+        _rechargeTimedOut = r.timedOut != 0;
+        _rechargeTriggeredByCycle = r.triggeredByCycle != 0;
+        _rechargeResumeMode = (SystemMode)r.resumeMode;
+        _chamberReachedTarget = r.chamberReached != 0;
+        if (_chamberReachedTarget) _chamberReachedMs = millis() - r.hotMs;
+        _soakDone = r.soakDone != 0;
+        _pulsingStartMs = r.pulsingStarted != 0 ? millis() - r.pulsingMs : 0;
+        _pulseCount = r.pulseCount;
+        switch ((RechargePhase)r.phase) {
+            case RechargePhase::HEATING:
+                break;  // enterMode() started it
+            case RechargePhase::PULSE_ON:
+            case RechargePhase::PULSE_WAIT:
+            case RechargePhase::SOAK:
+                _resumeCheckPending = true;  // no heat until a vent-check pulse proves the valves and the vent path
+                setRechargePhase(RechargePhase::PULSE_ON);
+                break;
+            default:
+                setRechargePhase(RechargePhase::COOLDOWN);
+                break;
+        }
+    }
+    Serial.printf("Event: E03 CONTROLLER_RESET - resumed %s after a recovery reset (%u of %u)\n", systemModeName(mode),
+                  (unsigned)_resetsThisCycle, (unsigned)SENSOR_RESET_MAX_PER_CYCLE);
+    return true;
 }
 
 /* Pump OFF time before the next pulse (2026-12-15): the stage table in config.h, one stage per hour counted from the end

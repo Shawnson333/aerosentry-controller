@@ -3,6 +3,8 @@
 #include "run_state.h"
 #include "statemachine.h"
 #include <Preferences.h>
+#include "system_clock.h"
+#include "config.h"
 #include <esp_system.h>
 
 static Preferences runStore;
@@ -70,4 +72,32 @@ void runStateSetBeadsWet(bool wet) {
     if (storeOpen) runStore.putBool("wet", wet);
     Serial.println(wet ? F("Desiccant lock set: dryer and purge need a full recharge first")
                        : F("Desiccant lock cleared: recharge passed"));
+}
+
+void runStateSaveResume(const ResumeRecord& record) {
+    if (!storeOpen) return;
+    runStore.putBytes("resume", &record, sizeof(record));
+}
+
+void runStateRestart() {
+    Serial.flush();
+    delay(100);
+    esp_restart();
+}
+
+bool runStateTakeResume(ResumeRecord& record) {
+    if (!storeOpen) return false;
+    ResumeRecord r = {};
+    const size_t got = runStore.getBytes("resume", &r, sizeof(r));
+    if (got == 0) return false;
+    runStore.remove("resume");  // consumed either way: one try
+    if (got != sizeof(r) || r.magic != RESUME_MAGIC) return false;
+    if (resetReason != ESP_RST_SW) return false;  // power loss, watchdog, crash, USB reset: not a planned restart
+    const time_t now = systemClockEpoch();
+    if (now > 0 && r.epoch > 0 && (now < (time_t)r.epoch || now - (time_t)r.epoch > RESUME_MAX_AGE_S)) {
+        Serial.println(F("A saved cycle place was too old to use"));
+        return false;
+    }
+    record = r;
+    return true;
 }

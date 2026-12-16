@@ -182,6 +182,9 @@ static size_t logCount(const char* text) {
 }
 static bool idle() { return stateMachine.mode() == SystemMode::IDLE; }
 
+extern bool hostRestartRequested;
+extern bool hostResumeSaved;
+
 static void reset(const char* name) {
     currentTest = name;
     skipping = onlyFilter != nullptr && strstr(name, onlyFilter) == nullptr;
@@ -191,6 +194,8 @@ static void reset(const char* name) {
     hostBoardReset();
     stateMachine = StateMachine();
     hostBeadsWet = false;
+    hostRestartRequested = false;
+    hostResumeSaved = false;
     relay.begin();
     sensorsBegin();
     probeCareBegin();
@@ -304,6 +309,71 @@ static void testMuxLostS24() {
     EXPECT(toEngineReady() && pressureReady(), "readings did not come back with the mux");
     EXPECT(logHas("mux answering again after"), "the recovery was not logged");
     EXPECT(logHas("back by mux reset + bus clear"), "the recovery step was not logged");
+}
+
+static void ratioModel(Plant8& p, float ratio);
+
+/* A "reboot" in the host build: a new state machine and sensor driver, the saved record read back like main() does. */
+static bool hostReboot(Plant8& p) {
+    (void)p;
+    hostRestartRequested = false;
+    stateMachine = StateMachine();
+    relay.begin();
+    sensorsBegin();
+    probeCareBegin();
+    stateMachine.begin();
+    ResumeRecord record = {};
+    return runStateTakeResume(record) && stateMachine.resumeCycle(record);
+}
+
+static void testRecoveryResetResumesRecharge() {
+    reset("8DI-8RO sensors lost 15 s in a hot Recharge: save, restart, resume; no heat until a vent-check pulse is OK");
+    Plant8 p;
+    p.model = [](Plant8& q) { ratioModel(q, 2.5f); };
+    runFor(p, 10000);
+    EXPECT(stateMachine.command(Command::START_RECHARGE), "recharge start refused");
+    EXPECT(runUntil(p, [] { return logHas("Heat soak done - pump stages start"); }, 3UL * 3600000UL, 20), "never finished the soak");
+    runFor(p, 20UL * 60000UL, 20);
+    EXPECT(!idle(), "the recharge ended before the test");
+    hostBoard.muxPresent = false;
+    const uint32_t lostAt = hostNowMs;
+    EXPECT(runUntil(p, [] { return hostRestartRequested; }, SENSOR_RESET_AFTER_MS + 10000UL, 20), "no recovery reset was requested");
+    EXPECT(hostNowMs - lostAt >= SENSOR_RESET_AFTER_MS, "reset after %lu ms, before the %lu ms limit",
+           (unsigned long)(hostNowMs - lostAt), (unsigned long)SENSOR_RESET_AFTER_MS);
+    EXPECT(logHas("Event: E03 CONTROLLER_RESET - sensors lost"), "the save was not logged");
+    EXPECT(!heaterRelay() && !pumpRelay(), "outputs not off for the restart");
+    hostBoard.muxPresent = true;
+    EXPECT(hostReboot(p), "nothing was resumed");
+    EXPECT(stateMachine.mode() == SystemMode::RECHARGE, "not back in the Recharge");
+    EXPECT(logHas("Event: E03 CONTROLLER_RESET - resumed Recharge"), "the resume was not logged");
+    bool heatedBeforeCheck = false;
+    EXPECT(runUntil(p, [&] {
+        if (heaterRelay() && !logHas("OK good")) heatedBeforeCheck = true;
+        return logHas("OK good");
+    }, 10UL * 60000UL, 20), "no vent-check pulse after the resume");
+    EXPECT(!heatedBeforeCheck, "the heater came on before the vent check was judged OK");
+    runFor(p, 20UL * 60000UL, 20);
+    EXPECT(!idle() && !logHas("Stop: S"), "the cycle did not carry on after the resume");
+    EXPECT(!logHas("Stop: S18"), "reported as an unexpected restart");
+}
+
+static void testRecoveryResetLimit() {
+    reset("8DI-8RO sensors never come back: two recovery resets, then the normal stop S24");
+    Plant8 p;
+    runFor(p, 5000);
+    EXPECT(stateMachine.command(Command::START_PURGE), "purge start refused");
+    runFor(p, 3000);
+    hostBoard.muxPresent = false;
+    int resets = 0;
+    for (int i = 0; i < 4 && !idle(); ++i) {
+        const bool asked = runUntil(p, [] { return hostRestartRequested || idle(); }, SENSOR_LOSS_GRACE_MS + 20000UL, 20);
+        if (idle() || !asked || !hostRestartRequested) break;
+        resets++;
+        EXPECT(hostReboot(p), "reset %d was not resumed", resets);
+    }
+    EXPECT(resets == SENSOR_RESET_MAX_PER_CYCLE, "%d recovery resets, expected %d", resets, SENSOR_RESET_MAX_PER_CYCLE);
+    EXPECT(runUntil(p, idle, SENSOR_LOSS_GRACE_MS + 20000UL, 20), "never stopped");
+    EXPECT(logHas("Stop: S24 SENSOR_BUS_FAILED"), "no S24 after the resets");
 }
 
 static void testProbeDryingLocal() {
@@ -456,6 +526,8 @@ int main(int argc, char** argv) {
     testRelayLatchFaultS23();
     testRelayChipResetRestored();
     testMuxLostS24();
+    testRecoveryResetResumesRecharge();
+    testRecoveryResetLimit();
     testProbeDryingLocal();
     testPcf85063();
     testPanelPowerReset();

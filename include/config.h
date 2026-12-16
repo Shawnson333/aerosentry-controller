@@ -135,6 +135,14 @@
 #define SENSOR_STALE_MS         15000UL // No packet this long = sensor offline
 #define SAMPLE_MAX_AGE_MS       3000UL  // Sample decisions need a reading this fresh
 #define CHAMBER_RETRY_MS        6000UL  // Hold prior heat briefly, then stop if no valid sample
+/* Recovery reset (8DI-8RO only; user, 2026-12-15). If the sensors stay lost this long in a running cycle (the in-place mux
+   reset and bus clear did not bring them back), the controller saves its place, restarts and resumes: a 12-14 run lost
+   the sensor bus for good and only a reset cleared it. Outputs go off for the restart (about 10 s, like an E-stop).
+   At most SENSOR_RESET_MAX_PER_CYCLE per cycle; after that the normal stop applies. A saved place older than
+   RESUME_MAX_AGE_S is not used, and only a planned reset resumes: a power loss, watchdog or crash still reports S18. */
+#define SENSOR_RESET_AFTER_MS       15000UL
+#define SENSOR_RESET_MAX_PER_CYCLE  2
+#define RESUME_MAX_AGE_S            120
 #define SENSOR_LOSS_GRACE_MS    30000UL // Sensors may be missing this long before a cycle stops (worst radio gap seen: 3.2 s)
 
 /* Purge and manual dryer run until the user stops them or To-Engine stays

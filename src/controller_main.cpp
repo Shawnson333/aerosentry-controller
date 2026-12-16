@@ -69,7 +69,9 @@ void setup() {
     const SystemMode interrupted = runStateBegin();
     probeCareBegin();
     stateMachine.begin();
-    if (interrupted != SystemMode::IDLE || runStateUnexpectedReset()) {
+    ResumeRecord resume = {};
+    const bool resumed = interrupted != SystemMode::IDLE && runStateTakeResume(resume) && stateMachine.resumeCycle(resume);
+    if (!resumed && (interrupted != SystemMode::IDLE || runStateUnexpectedReset())) {
         // Sent to the panel like any other stop message. A watchdog, crash or brownout
         // reset is reported even when nothing was running.
         stateMachine.reportRestart(interrupted, runStateResetCause());
