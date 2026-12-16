@@ -35,6 +35,10 @@ Branch `v1-beta` (main is older; not touched). Everything pushed 2026-12-11 (use
   vent) still to do; (5) the web app / ESP-NOW bridge does not appear to work with this controller (user,
   2026-12-11), not investigated, the bridge Heltec 10:BD:A3:5A:7C:94 may still be unplugged; (6) no sanity check at
   Purge/Dry start (user doubts it is worth a new failure path).
+- TO-DO (2026-12-14): side-by-side From vs ambient probe check after a cool-down (SHT40 offset or real moisture, see
+  PROJECT_NOTES 2026-12-14); decide the one-clean-measurement-an-hour idea; snubbers go on the heater relay 12/15 if the bus
+  noise remains (zero-cross SSR next); valve coil rating (they run too hot to hold); full 4.3 host sim not yet re-run since
+  the fixed-time change (use --only per scenario, a full run is very slow now).
 - TO-DO (user, 2026-12-11, likely to do; REMIND the user when we look for outstanding items): add a second chamber
   thermistor under the mat on a spare ADS1115 channel (log-only first; later maybe the cool-down end on the hotter of
   the two, plus a disagreement/overtemp check = safety decision). Optional bench-only probe in the bead center for data.

@@ -1339,3 +1339,87 @@ in 2 min and 104 F in 5 min; 175 F start rose 43 F in 2 min; 222 F start rose 17
 - Host: the two cool-down pulse scenarios pass (--only); the full sim was not run. `controller-8di8ro` builds.
 - **Not verified:** on hardware; pulse count over a 2 h cool-down (up to about 100 pulses, each judged by the vent check);
   whether 120 F on the mat is cool enough for the beads (the whole point of the capture).
+
+## 2026-12-13: Purge observations on AC (captures/purge-20261213*.txt; for later analysis, nothing changed in code)
+- Purge at 9 and 17 min: To-Engine flat 6.2-6.3% RH at 15.8-16.6 C (about 0.8 g/m3, roughly 8x drier than ambient 43% at
+  17.5 C, about 6.6 g/m3). Vent pressure 0-3 (0.1 Pa). No stops, mux ok.
+- From-Engine drifted 40.3% at 19.2 C to 33.7% at 23.5 C in 13 min, about 6.7 to 7.2 g/m3: constant water content, so the
+  drift is warming, not drying. User: the pump is 18-20 in from the probe inlet and gets warm. Rotating the probe face 180
+  degrees showed no change. RH-based decisions on From-Engine read optimistic as the pump warms (not checked in code).
+- Chamber thermistor (outside the mat) scatters about 57-69 F with no heating; not checked whether the logic smooths it.
+- **Not verified:** that the To-Engine probe sees flowing chamber air and not a dead pocket (no pump-off reading taken);
+  when the beads were last recharged.
+- User, 2026-12-13 (Recharge start): the solenoid valves get hot while energized; by feel a valve can be held 15-20 s
+  before it is uncomfortable (no gauge; coil rating and duty not checked). Valve heat, like pump heat, lowers RH at the
+  probes without changing water content, so compare water content, not RH. The To-Engine valve may warm the exhaust air
+  the ratio rule reads (would make the ratio look optimistic); the From-Engine valve warms the From probe. Not verified:
+  which valve, the coil temperature, the coil's continuous-duty rating (check the datasheet or put a thermocouple on it).
+
+## 2026-12-13: first full vertical Recharge on AC (captures/recharge-vertical-20261213.txt) and the fixed-time rule (user decision; built)
+- Run 01:21-04:45, ended S15 SAFETY_FAILED. Chamber held 235-246 F (peak 246.2), heater about 1.5 switches a minute,
+  173 vent pulses all OK, no S19/S23/S24. The hot phase ended at 120 min on the plateau rule: the water ratio had risen
+  from 0.16 to about 15.6 (exhaust 61 C, about 14.7 kPa) and sat flat from about 02:34 ("stopped falling -12.7% in 61
+  min"); it fired the moment the 2 h minimum ran out. Cool-down 79 min to 120 F (new 10 s / 60 s pulses ran). First
+  safety sample 77.9% at 30 C, run ended S15 (one sample, not three). 83 `Wire.cpp requestFrom() Error -1` in the run
+  (mostly hours 01-04, heater cycling). To-Engine reads ambient-like (42% vs 38%) 6 h later.
+- User decision: Idea 1, no early end. The hot phase always runs RECHARGE_MAX_MS (16 h, kept at the user's request), then
+  cool down (10 s ON / 60 s OFF to 120 F), the 15 min line purge, then the 3 safety samples. The line purge moved BEFORE
+  the samples (before: after them) so they read the beads, not the wet exhaust left in the line. Pass: all 3 at 15% or
+  less, seal, S16 ("The 16 h limit ended the hot phase"); a sample above 15%: S15.
+- `RECHARGE_EARLY_END 0` in config.h turns off the ratio end and the 15% RH end (still logged); 1 restores them (Idea 2).
+  Host sim: the three ratio-end scenarios became one (ratio logged, does not end it); recharge limits raised to 20 h.
+- **Not verified on hardware:** the new phase order (cool down, line purge, safety samples), a 16 h run, whether the
+  15 min purge is enough to dry the line, whether the beads dry in 16 h. The Purge To-Engine 6% reading of this evening
+  was probably a dead pocket (no pump-off reading taken).
+
+## 2026-12-14: sensor bus recovery built and flashed; first look at the busclear run (captures/recharge-busclear-20261214.txt; run still going)
+- 12/13 fixed-time run (captures/recharge-fixed16h-20261213.txt) died at 03:49 (3 h 50 min hot): within 0.6 s of a Heater ON
+  the TCA9548A mux stopped answering and never recovered (mux reset 1/s, 11,000+ resets), S08 VENT_SENSOR_LOST at 05:03, still
+  failing hours later with the heater off. A controller reset brought it back (12/14 flash), so a latched bus or a hung chip,
+  not a dead part or wire (not proven). Dropouts 4-12/h and `Wire.cpp` errors 30-48/h all run, nearly all just after a heater switch.
+- Change (user approved options 1 and 2, no relay power cycle, option 3 heater gating held in the back pocket): in
+  `src/sensors_i2c.cpp` a first failed select gets a mux reset and a retry; if still failing the mux counts as missing and each
+  look (every SENSOR_BUS_RETRY_MS) does a mux reset, a bus clear (up to 9 SCL pulses until SDA releases, STOP, I2C restarted),
+  then one try. Logs: `bus clear N, SDA low/high before, ... after`, `mux answering again after N s missing, M looks, back by
+  <step>`, `a failed select recovered by a mux reset`. SENSOR_LOSS_GRACE_MS and S08/S24 unchanged. Host sim (8DI-8RO): 87 checks,
+  0 failures; the host fake now counts only GPIO 21 as a mux reset. 4.3 host: two scenarios run with --only, full sim NOT run.
+- Busclear run so far (13:39 start, checked at 22:12, 8.5 h hot): mux never lost; 4 failed selects recovered by the first-stage
+  mux reset; the bus clear never ran (untested on the real fault). Dropouts 6-14/h, Wire errors 29-76/h (peak 76/h at 17:00), no
+  better than 12/13; 244 of 403 events within 1 s after a heater ON/OFF (chance level about 5%). 437 vent pulses OK, none bad.
+  Water ratio 0.77 start, peak 11.3 at 14:51, 6.29 at 364 min, 5.03 at 509 min (falling, slowing).
+- User hardware plan: snubber boards ordered (arrive 12/15), to go across the heater relay contacts if noise remains. Discussed:
+  24 V DC heater is a poor trade (21 A, DC arc, big PSU); zero-cross SSR is the next step if a snubber is not enough. 500 W 120 V resistive heater.
+- From-Engine probe reads about 1.4x the ambient sensor's water content all run (1.07 vs 0.75 kPa at 17:00; probe at about 40 C,
+  ambient 16 C). User: moisture diffuses up from the bed into the end caps, now the From side is on top so chamber air rises into
+  its cap between pulses. Data: From water content dips about 5 s after pump OFF (1.01 kPa) then rises to 1.14 kPa over the 60 s
+  wait (+12%), probe +1.6 C; still 1.35x ambient at the best moment. Not separated: real moisture vs SHT40 offset at 40 C / low RH.
+  Check later: From vs ambient side by side at one temperature after a cool-down. Consequence: the From probe is not a clean
+  inlet reference; ambient stays the denominator, and a ratio threshold (RECHARGE_END_RATIO 1.25) may be unreachable.
+- Pump and valve heat also warm the From probe (user: pump 18-20 in away, valves too hot to hold 15-20 s; coil rating unchecked).
+- **Design thought, return to later (user, 2026-12-14):** live readings in a Recharge are inconsistent (probe heating, pump on/off,
+  rising hot air, response lag); single samples should not decide anything while hot. Trends over hundreds of samples are clean
+  (ratio fell smoothly for 8 h). Plan: keep the hot phase time-only, log the ratio, use the cool-down safety samples (cold, after the
+  line purge, probe dried, chamber still) as the one live pass/fail, and fit the drying curve offline over several runs. Possible
+  later: one clean mid-run measurement an hour (60 s pump run, probe pre-dried).
+- **Not verified:** the bus clear on a real stuck bus; whether the falling ratio means dry beads (the end samples are the check).
+
+## 2026-12-15: recharge objective re-thought (user + analysis; nothing changed in code)
+- Desiccant is about 2 lb, not 4 (user, 2026-12-15): bed 3 in diameter x 10.5-11 in usable (about 1.27 L). Beads: orange indicating silica gel, COA
+  (Dry & Dry, lot 20231220, file in Downloads): capacity at 25 C minimum 8% at 20% RH, 13% at 35%, 21% at 50%; bulk density >750 g/L
+  (so about 0.95 kg = 2.1 lb, matches); moisture loss at 160 C for 4 h <1.5% (the "fully dry" reference); 2-5 / 3-5 mm.
+- Working capacity from the COA (interpolated, my arithmetic, ESTIMATE): saturation trigger To-Engine 40% RH is about 15-16% loading (about 150 g
+  of water in 0.95 kg); delivering 15% RH or less at the exit needs about 6% loading (about 57 g). So a full recharge restores about 95 g of working capacity;
+  half of that is still useful. Near-bone-dry beads are not needed (Wikipedia: gel regenerates at about 120 C, 1-2 h oven; Sorbent Systems: 220-245 F,
+  slow ramp, up to 24 h; neither asks for fully dry).
+- Hypothesis: the recharge is airflow-limited, not heat-limited. Pump about 330 L/h free flow (user: 300-360), 10 s of every 70 s = about 14% duty = about 46 L/h
+  average; the chamber's air volume is only about 0.5 L. Water out = airflow x exhaust humidity: about 2.5 g/h early (exhaust dew point 42 C),
+  about 0.5 g/h at the 12/14 tail (dew 15-18 C) by my arithmetic. User measured about 1 oz (30 g) of condensate in a cup under the discharge line
+  over about half the 12/13-12/14 run (about 4 g/h early): same order of magnitude, not a precise check. Total removed in a 14 h run is perhaps 50 g
+  of the 95 g (ESTIMATE). Unverified: real flow through the packed bed (restriction), whether a higher duty or continuous flow cools the bed.
+- User point: desiccant conducts heat poorly, the whole chamber must get hot to the centre, so airflow cooling of the inlet end matters more than the
+  bulk watt arithmetic (about 20 W for 330 L/h) suggests. Idea: preheat the intake along the hot tube.
+- Ideas to try (user open to a second or different pump, a low-flow continuous pump, one pump for drying and one for recharge): measure the pump
+  flow; weigh the chamber before and after a recharge (mass lost = water removed); run a higher duty (for example 10 s ON / 20 s OFF) and compare;
+  counter-current regeneration (air in the opposite direction to the drying flow, so the exit end dries last) needs plumbing changes.
+  Define recharge success by capacity (hours of dryer pumping under 15% RH, or time to the 40% saturation stop), not by an exhaust threshold.
+- **Not verified:** all of the above except the COA figures and the user's observations.

@@ -805,7 +805,7 @@ void StateMachine::updateRecharge(bool sensorsOk) {
         // stopping. A cycle already in cool down or the safety check finishes
         // normally and is reported as complete.
         _rechargeTimedOut = true;
-        Serial.printf("Recharge %luh max at temperature - cool down, safety check, then vent purge\n",
+        Serial.printf("Recharge %luh max at temperature - cool down, line purge, then safety check\n",
                       (unsigned long)(RECHARGE_MAX_MS / 3600000UL));
         setRechargePhase(RechargePhase::COOLDOWN);
     }
@@ -887,12 +887,13 @@ void StateMachine::updateRecharge(bool sensorsOk) {
                                            ? " (dried probe)" : " (probe not dried)"));
             // End rule (2026-12-10): with a fresh ambient reading the water ratio decides;
             // without one, today's RECHARGE_TARGET_RH rule (the 4.3 has no ambient sensor).
+            // Since 2026-12-13 (RECHARGE_EARLY_END 0) the ratio is logged only; RECHARGE_MAX_MS ends the hot phase.
             if (ambientReady()) {
                 if (toEngineSampleReady() && !probeHeld && rechargeRatioDone()) {
                     setRechargePhase(RechargePhase::COOLDOWN);
                     return;
                 }
-            } else if (_rechargeGoodCycles >= RECHARGE_GOOD_CYCLES) {
+            } else if (RECHARGE_EARLY_END && _rechargeGoodCycles >= RECHARGE_GOOD_CYCLES) {
                 setRechargePhase(RechargePhase::COOLDOWN);
                 return;
             }
@@ -938,8 +939,11 @@ void StateMachine::updateRecharge(bool sensorsOk) {
                     stopWith(reason, nullptr, true);
                     return;
                 }
-                _safetyCheckCount = 0;
-                setRechargePhase(RechargePhase::SAFETY_PREP);
+                // Line purge first (2026-12-13), so the safety samples read the beads and not
+                // the wet exhaust left in the line by the cool down.
+                Serial.println(F("Line purge before the safety samples"));
+                _purgeStartMs = millis();
+                setRechargePhase(RechargePhase::PURGE);
                 break;
             }
             runCooldownPulse(cooldownMs);
@@ -990,13 +994,10 @@ void StateMachine::updateRecharge(bool sensorsOk) {
                 if (sensors.toEngineRH <= RECHARGE_TARGET_RH) {
                     _safetyCheckCount++;
                     if (_safetyCheckCount >= SAFETY_SAMPLE_COUNT) {
-                        // Passed. Keep venting outside for a while to clear the line, then
-                        // finishRecharge() seals the system (or resumes the dryer cycle).
-                        Serial.println(F("Cool down safety check passed - vent purge before sealing"));
-                        runStateSetBeadsWet(false);  // the desiccant passed; the purge only clears the line
-                        _purgeStartMs = millis();
-                        resetVentPulse();
-                        setRechargePhase(RechargePhase::PURGE);
+                        // Passed (the line was purged before the samples): finishRecharge() seals
+                        // the system (or resumes the dryer cycle).
+                        Serial.println(F("Cool down safety check passed - sealing"));
+                        finishRecharge();
                         return;
                     }
                 } else {
@@ -1020,9 +1021,10 @@ void StateMachine::updateRecharge(bool sensorsOk) {
             _heaterOn = false;
             if (!_ventRefFrozen) {
                 if (millis() - _purgeStartMs >= RECHARGE_PURGE_MS) {
-                    Serial.println(F("Vent purge done"));
+                    Serial.println(F("Vent purge done - safety samples"));
                     _pumpOn = false;
-                    finishRecharge();
+                    _safetyCheckCount = 0;
+                    setRechargePhase(RechargePhase::SAFETY_PREP);
                     return;
                 }
                 if (!beginVentPulse()) break;
@@ -1129,7 +1131,7 @@ bool StateMachine::rechargeRatioDone() {
     Serial.printf("Recharge ratio %.2f exhaust %.3f kPa ambient %.3f kPa | low %u/%u flat %u/%u | fall %s | %lu min hot\n",
                   ratio, exhaust, ambient, _ratioLowCycles, RECHARGE_GOOD_CYCLES, _ratioFlatCycles,
                   RECHARGE_GOOD_CYCLES, fallText, (unsigned long)hotMin);
-    if (!minDone) return false;
+    if (!RECHARGE_EARLY_END || !minDone) return false;
     if (_ratioLowCycles >= RECHARGE_GOOD_CYCLES) {
         Serial.printf("Recharge end: water ratio %.2f at or below %.2f for %u pulses\n", ratio, RECHARGE_END_RATIO,
                       RECHARGE_GOOD_CYCLES);
@@ -2029,7 +2031,7 @@ const char* StateMachine::statusText() const {
                 case RechargePhase::PURGE: {
                     const uint32_t used = millis() - _purgeStartMs;
                     formatDuration(remain, sizeof(remain), used >= RECHARGE_PURGE_MS ? 0 : RECHARGE_PURGE_MS - used);
-                    snprintf(buf, sizeof(buf), "Vent purge %s, then seal", remain);
+                    snprintf(buf, sizeof(buf), "Line purge %s, then safety samples", remain);
                     return buf;
                 }
             }

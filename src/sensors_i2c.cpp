@@ -73,6 +73,8 @@ static uint32_t nextSlowMs[SLOW_COUNT] = {};
 static bool muxOk = false;
 static uint32_t muxRetryMs = 0;
 static uint32_t muxResets = 0;
+static uint32_t muxLostMs = 0;   // when the mux was last marked missing
+static uint32_t muxLooks = 0;    // looks for it since (each with a mux reset and a bus clear)
 static float chamberA0Volts = NAN;
 static uint32_t lastLineMs = 0;
 
@@ -86,24 +88,90 @@ static void muxReset() {
     muxResets++;
 }
 
-/* Select one channel. One reset and retry on a failure (a stuck channel can hold the bus).
-   While the mux is missing, it is only looked for every SENSOR_BUS_RETRY_MS. */
+/* Free a bus that a sensor or the mux holds low after noise cut a byte short (user, 2026-12-14; the 12-13 run lost the
+   mux at a Heater ON and the 50 us mux RESET alone never brought it back). Standard recovery: release the
+   pins from the I2C hardware, clock SCL up to 9 times until SDA lets go, send a STOP, start the hardware again.
+   The SDA level before and after goes to the log, so a stuck line is seen, not guessed. */
+static uint32_t busClears = 0;
+
+static void busClear() {
+    bus.end();
+    pinMode(SENSOR_SDA_PIN, INPUT_PULLUP);
+    pinMode(SENSOR_SCL_PIN, OUTPUT_OPEN_DRAIN);
+    digitalWrite(SENSOR_SCL_PIN, HIGH);
+    delayMicroseconds(SENSOR_BUS_CLEAR_HALF_US);
+    const bool lowBefore = digitalRead(SENSOR_SDA_PIN) == LOW;
+    uint8_t clocks = 0;
+    while (digitalRead(SENSOR_SDA_PIN) == LOW && clocks < SENSOR_BUS_CLEAR_CLOCKS) {
+        digitalWrite(SENSOR_SCL_PIN, LOW);
+        delayMicroseconds(SENSOR_BUS_CLEAR_HALF_US);
+        digitalWrite(SENSOR_SCL_PIN, HIGH);
+        delayMicroseconds(SENSOR_BUS_CLEAR_HALF_US);
+        clocks++;
+    }
+    pinMode(SENSOR_SDA_PIN, OUTPUT_OPEN_DRAIN);  // STOP: SDA low to high while SCL is high
+    digitalWrite(SENSOR_SDA_PIN, LOW);
+    delayMicroseconds(SENSOR_BUS_CLEAR_HALF_US);
+    digitalWrite(SENSOR_SDA_PIN, HIGH);
+    delayMicroseconds(SENSOR_BUS_CLEAR_HALF_US);
+    pinMode(SENSOR_SDA_PIN, INPUT_PULLUP);
+    const bool lowAfter = digitalRead(SENSOR_SDA_PIN) == LOW;
+    bus.begin(SENSOR_SDA_PIN, SENSOR_SCL_PIN, SENSOR_I2C_HZ);
+    bus.setTimeOut(SENSOR_I2C_TIMEOUT_MS);
+    busClears++;
+    if (busClears <= 5 || busClears % 60 == 0) {
+        Serial.printf("Sensor bus: bus clear %lu, SDA %s before, %s after, %u clocks\n", (unsigned long)busClears,
+                      lowBefore ? "LOW" : "high", lowAfter ? "LOW" : "high", (unsigned)clocks);
+    }
+}
+
+/* One try at selecting a channel. */
+static bool muxTry(uint8_t channel) {
+    bus.beginTransmission((uint8_t)TCA9548A_ADDR);
+    bus.write((uint8_t)(1u << channel));
+    return bus.endTransmission() == 0;
+}
+
+/* Select one channel. A first failure gets one mux reset and a retry (a stuck channel can hold the bus). If that
+   fails too the mux counts as missing, and is looked for every SENSOR_BUS_RETRY_MS; each look first resets the
+   mux and clears the bus (one 20 ms try per look, so the RS485 reply deadline is not at risk). */
 static bool muxSelect(uint8_t channel) {
     const uint32_t now = millis();
     if (!muxOk && now - muxRetryMs < SENSOR_BUS_RETRY_MS) return false;
-    for (int attempt = 0; attempt < 2; ++attempt) {
-        bus.beginTransmission((uint8_t)TCA9548A_ADDR);
-        bus.write((uint8_t)(1u << channel));
-        if (bus.endTransmission() == 0) {
-            if (!muxOk) Serial.println(F("Sensor bus: mux answering"));
-            muxOk = true;
-            sensors.timestamp = millis();
-            sensors.valid = true;
-            return true;
+    const bool wasMissing = !muxOk;
+    bool ok;
+    const char *how = "direct";
+    if (wasMissing) {
+        muxLooks++;
+        muxReset();
+        busClear();
+        ok = muxTry(channel);
+        how = "mux reset + bus clear";
+    } else {
+        ok = muxTry(channel);
+        if (!ok) {
+            muxReset();
+            ok = muxTry(channel);
+            how = "mux reset";
         }
-        if (attempt == 0) muxReset();
     }
-    if (muxOk) Serial.println(F("Sensor bus: mux not answering after a reset"));
+    if (ok) {
+        if (wasMissing) {
+            Serial.printf("Sensor bus: mux answering again after %lu s missing, %lu looks, back by %s\n",
+                          (unsigned long)((now - muxLostMs) / 1000UL), (unsigned long)muxLooks, how);
+        } else if (how[0] == 'm') {
+            Serial.println(F("Sensor bus: a failed select recovered by a mux reset"));
+        }
+        muxOk = true;
+        sensors.timestamp = millis();
+        sensors.valid = true;
+        return true;
+    }
+    if (muxOk) {
+        Serial.println(F("Sensor bus: mux not answering after a reset"));
+        muxLostMs = now;
+        muxLooks = 0;
+    }
     muxOk = false;
     muxRetryMs = now;
     return false;

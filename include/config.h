@@ -181,8 +181,12 @@
    RECHARGE_GOOD_CYCLES pulses in a row, the ratio is RECHARGE_END_RATIO or less, or it fell less than
    RECHARGE_PLATEAU_FALL since RECHARGE_PLATEAU_MS ago (stopped falling). Without a fresh ambient reading the
    RECHARGE_TARGET_RH rule above decides. RECHARGE_MAX_MS stays the backstop. Starting points, to be tuned from
-   the "Recharge ratio" lines of the first runs. */
-#define RECHARGE_MIN_HOT_MS       7200000UL  // 2 h at temperature before the ratio can end the hot phase
+   the "Recharge ratio" lines of the first runs.
+   Fixed time (user, 2026-12-13, "Idea 1"): every early end failed us, so the hot phase now always runs the full
+   RECHARGE_MAX_MS (16 h), then cool down, line purge and the safety samples decide. The ratio and RH lines are
+   still logged for analysis but end nothing while RECHARGE_EARLY_END is 0 (set 1 to bring the rules above back). */
+#define RECHARGE_EARLY_END        0
+#define RECHARGE_MIN_HOT_MS      7200000UL  // 2 h at temperature before the ratio can end the hot phase
 #define RECHARGE_END_RATIO        1.25f      // exhaust water within 1.25x the ambient's
 #define RECHARGE_PLATEAU_MS       3600000UL  // compare with the ratio from this long ago...
 #define RECHARGE_PLATEAU_FALL     0.05f      // ...a fall smaller than this fraction counts as stopped falling

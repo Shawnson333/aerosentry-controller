@@ -17,7 +17,8 @@ uint32_t hostDelayMs = 0;
 int hostMuxResetLevel = 1;
 uint32_t hostMuxResetPulses = 0;
 void pinMode(int, int) {}
-void digitalWrite(int, int level) {
+void digitalWrite(int pin, int level) {
+    if (pin != 21) return;  // MUX_RESET_PIN; the bus clear toggles SDA/SCL too
     if (hostMuxResetLevel != 0 && level == 0) hostMuxResetPulses++;
     hostMuxResetLevel = level;
 }

@@ -65,6 +65,8 @@
 #define SENSOR_SLOW_MS          1000UL  // To, From, ambient and chamber each once a second
 #define SENSOR_I2C_TIMEOUT_MS   20      // one I2C transaction may wait this long (Wire1.setTimeOut)
 #define SENSOR_BUS_RETRY_MS     1000UL  // a missing mux is looked for this often
+#define SENSOR_BUS_CLEAR_CLOCKS 9       // bus clear: up to this many SCL pulses until SDA is released (I2C standard)
+#define SENSOR_BUS_CLEAR_HALF_US 5      // half a clock of the bus clear, about 100 kHz
 #define SHT_MEASURE_MS          11UL    // SHT40 0xFD high precision: 8.3 ms max (datasheet)
 #define ADS_CONVERT_MS          9UL     // ADS1115 at 128 SPS: 7.8 ms
 #define LWLP_CONVERT_MS         35UL    // SEN0343: 30 ms or more (datasheet)

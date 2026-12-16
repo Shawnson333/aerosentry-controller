@@ -13,6 +13,7 @@ public:
     void begin(int sda = -1, int scl = -1, uint32_t frequency = 0) { (void)sda; (void)scl; (void)frequency; }
     void setClock(uint32_t) {}
     void setTimeOut(uint16_t) {}
+    void end() {}
     void beginTransmission(uint8_t address);
     size_t write(uint8_t value);
     size_t write(const uint8_t* data, size_t length) {

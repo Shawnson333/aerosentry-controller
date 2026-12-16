@@ -338,15 +338,16 @@ static void testNormalRecharge() {
     reset("Recharge completes and every pulse is vent-checked");
     Plant p; p.model = dryingModel;
     EXPECT(startRecharge(p), "recharge start refused");
-    EXPECT(runUntil(p, idle, 6UL * 3600000UL), "recharge did not finish in 6 h");
+    EXPECT(runUntil(p, idle, 20UL * 3600000UL), "recharge did not finish in 6 h");
     EXPECT(logHas("Stop: S16 RECHARGE_COMPLETE"), "no S16 stop");
     EXPECT(!logHas("NO FLOW"), "a pulse failed the vent check");
     EXPECT(logHas("cool down pulse"), "no cool down pulse was judged");
     EXPECT(logHas("safety pulse"), "safety pulses were not judged");
     EXPECT(logHas("Cool down done after"), "cool down end not logged");
-    EXPECT(logHas("vent purge before sealing"), "no vent purge after the safety check");
+    EXPECT(logHas("Line purge before the safety samples"), "no line purge before the safety samples");
     EXPECT(logCount("purge pulse") >= 3, "only %u purge segments judged", (unsigned)logCount("purge pulse"));
-    EXPECT(logHas("Vent purge done"), "purge end not logged");
+    EXPECT(logHas("Vent purge done - safety samples"), "purge end not logged");
+    EXPECT(logHas("Cool down safety check passed - sealing"), "no seal after the safety check");
     EXPECT(!hostBeadsWet, "a passed recharge left the desiccant lock set");
     std::string m = takeMessage();
     EXPECT(m.find("Code S16") != std::string::npos, "message lacks Code S16: %s", m.c_str());
@@ -389,7 +390,7 @@ static void testShortDropoutRecovers() {
     runFor(p, 10000);
     p.nodeOn = true;
     p.nextPacketMs = hostNowMs;
-    EXPECT(runUntil(p, idle, 6UL * 3600000UL), "recharge did not finish");
+    EXPECT(runUntil(p, idle, 20UL * 3600000UL), "recharge did not finish");
     EXPECT(!logHas("Recharge failure"), "a 10 s dropout caused a failure");
     EXPECT(logHas("Stop: S16 RECHARGE_COMPLETE"), "did not complete");
     EXPECT(!logHas("NO FLOW"), "the cut pulse was judged as NO FLOW");
@@ -436,7 +437,7 @@ static void testValveSticksInCooldown() {
     reset("Valve sticks during cool down: the cool down pulse catches it, stop S09");
     Plant p; p.model = dryingModel;
     EXPECT(startRecharge(p), "recharge start refused");
-    EXPECT(runUntil(p, [] { return logHas("Recharge phase 3"); }, 4UL * 3600000UL), "never reached cool down");
+    EXPECT(runUntil(p, [] { return logHas("Recharge phase 3"); }, 20UL * 3600000UL), "never reached cool down");
     p.valveStuck = true;
     EXPECT(runUntil(p, idle, 3600000UL), "never stopped");
     EXPECT(logHas("Stop: S09 VALVE_SUSPECT"), "no S09 stop");
@@ -446,7 +447,7 @@ static void testValveSticksInPurge() {
     reset("Valve sticks in the middle of a purge segment: caught within seconds, stop S09");
     Plant p; p.model = dryingModel;
     EXPECT(startRecharge(p), "recharge start refused");
-    EXPECT(runUntil(p, [] { return logHas("vent purge before sealing"); }, 8UL * 3600000UL), "never reached the purge");
+    EXPECT(runUntil(p, [] { return logHas("Line purge before the safety samples"); }, 20UL * 3600000UL), "never reached the purge");
     runFor(p, 60000);  // well into the first 5 min segment
     const uint32_t stuckAt = hostNowMs;
     p.valveStuck = true;
@@ -461,7 +462,7 @@ static void testPurgeLineBlocked() {
     reset("Vent line gets blocked in the middle of a purge segment: stop S20 within seconds");
     Plant p; p.model = dryingModel;
     EXPECT(startRecharge(p), "recharge start refused");
-    EXPECT(runUntil(p, [] { return logHas("vent purge before sealing"); }, 8UL * 3600000UL), "never reached the purge");
+    EXPECT(runUntil(p, [] { return logHas("Line purge before the safety samples"); }, 20UL * 3600000UL), "never reached the purge");
     runFor(p, 60000);
     const uint32_t blockedAt = hostNowMs;
     p.flowStep = 800000;
@@ -474,7 +475,7 @@ static void testToEngineLostInCooldown() {
     reset("To-Engine lost in cool down: pressure still confirms pulses, stop S05 after cool down");
     Plant p; p.model = dryingModel;
     EXPECT(startRecharge(p), "recharge start refused");
-    EXPECT(runUntil(p, [] { return logHas("Recharge phase 3"); }, 4UL * 3600000UL), "never reached cool down");
+    EXPECT(runUntil(p, [] { return logHas("Recharge phase 3"); }, 20UL * 3600000UL), "never reached cool down");
     runFor(p, 60000);
     p.toValid = false;
     const size_t mark = logMark();
@@ -616,7 +617,7 @@ static void testFailureDuringSafetyCheck() {
     reset("Node silent during the safety check: stops S04 at once (already cooled)");
     Plant p; p.model = dryingModel;
     EXPECT(startRecharge(p), "recharge start refused");
-    EXPECT(runUntil(p, [] { return logHas("Recharge phase 5"); }, 6UL * 3600000UL), "never reached SAFETY_WAIT");
+    EXPECT(runUntil(p, [] { return logHas("Recharge phase 5"); }, 20UL * 3600000UL), "never reached SAFETY_WAIT");
     p.nodeOn = false;
     const uint32_t silentAt = hostNowMs;
     EXPECT(runUntil(p, idle, 120000), "did not stop");
@@ -647,7 +648,7 @@ static void testFlakyPressure() {
         q.pressureValid = (q.seq % 5) != 0;
     };
     EXPECT(startRecharge(p), "recharge start refused");
-    const bool finished = runUntil(p, idle, 6UL * 3600000UL);
+    const bool finished = runUntil(p, idle, 20UL * 3600000UL);
     EXPECT(finished, "recharge did not finish");
     if (!finished) dumpLogTail(40);
     EXPECT(logHas("Stop: S16 RECHARGE_COMPLETE"), "did not complete");
@@ -662,7 +663,7 @@ static void testFlakyToEngine() {
         q.toValid = (q.seq % 5) != 0;
     };
     EXPECT(startRecharge(p), "recharge start refused");
-    const bool finished = runUntil(p, idle, 6UL * 3600000UL);
+    const bool finished = runUntil(p, idle, 20UL * 3600000UL);
     EXPECT(finished, "recharge did not finish");
     if (!finished) dumpLogTail(30);
     EXPECT(logHas("Stop: S16 RECHARGE_COMPLETE"), "did not complete");
@@ -1233,7 +1234,7 @@ static void testDesiccantLock() {
     runFor(p, 1000);
     EXPECT(stateMachine.mode() == SystemMode::RECHARGE, "the dryer started without a recharge");
     EXPECT(logHas("Desiccant lock: recharge first, then Dryer Manual"), "redirect not logged");
-    EXPECT(runUntil(p, [] { return stateMachine.mode() == SystemMode::DRYER_MANUAL; }, 8UL * 3600000UL),
+    EXPECT(runUntil(p, [] { return stateMachine.mode() == SystemMode::DRYER_MANUAL; }, 20UL * 3600000UL),
            "the dryer did not start after the recharge");
     EXPECT(logHas("Recharge complete - resuming previous cycle"), "resume not logged");
     EXPECT(!hostBeadsWet, "lock still set after a passed recharge");
@@ -1451,7 +1452,7 @@ static void testSwitchOnSpikeNoS20() {
     Plant p; p.model = dryingModel;
     p.switchOnSpike = 800000;  // above VENT_PRESSURE_BLOCKED_STEP, one reading per pulse
     EXPECT(startRecharge(p), "recharge start refused");
-    EXPECT(runUntil(p, idle, 6UL * 3600000UL), "recharge did not finish in 6 h");
+    EXPECT(runUntil(p, idle, 20UL * 3600000UL), "recharge did not finish in 6 h");
     EXPECT(!logHas("Stop: S20"), "one spike stopped the recharge with S20");
     EXPECT(logHas("Stop: S16 RECHARGE_COMPLETE"), "no S16 stop");
     EXPECT(logHas("(median of"), "the pulse line does not show the median count");
@@ -1472,7 +1473,7 @@ static void testPurgeStrayReadingNoStop() {
     reset("One stray high reading in the middle of a purge segment: no stop, the purge finishes");
     Plant p; p.model = dryingModel;
     EXPECT(startRecharge(p), "recharge start refused");
-    EXPECT(runUntil(p, [] { return logHas("vent purge before sealing"); }, 8UL * 3600000UL), "never reached the purge");
+    EXPECT(runUntil(p, [] { return logHas("Line purge before the safety samples"); }, 20UL * 3600000UL), "never reached the purge");
     runFor(p, 60000);  // past RECHARGE_PURGE_FLOW_CHECK_AFTER_MS in the first segment
     p.strayAtMs = hostNowMs;
     p.strayRaw = 800000;
@@ -1507,47 +1508,20 @@ static void ratioModel(Plant& p, float ratio) {
 
 static float hoursHot(const Plant& p) { return p.hotSince == 0 ? 0.0f : (hostNowMs - p.hotSince) / 3600000.0f; }
 
-static void testRatioLowWaitsForMinimum() {
-    reset("Water ratio 1.1 after 30 min: the hot phase waits for the 2 h minimum, then ends on 3 low pulses");
+static void testRatioLoggedButDoesNotEndHotPhase() {
+    reset("Water ratio 1.1 from 30 min on: logged, but the hot phase runs the full 16 h (RECHARGE_EARLY_END 0)");
     Plant p;
     p.model = [](Plant& q) { ratioModel(q, hoursHot(q) < 0.5f ? 3.0f : 1.1f); };
     EXPECT(startRecharge(p), "recharge start refused");
-    EXPECT(runUntil(p, [] { return logHas("Recharge end: water ratio") || idle(); }, 5UL * 3600000UL),
-           "the ratio never ended the hot phase");
-    const float hot = hoursHot(p);
-    EXPECT(hot >= RECHARGE_MIN_HOT_MS / 3600000.0f, "ended after %.2f h, before the minimum", hot);
-    EXPECT(hot < RECHARGE_MIN_HOT_MS / 3600000.0f + 0.1f, "ended %.2f h hot, long after the minimum", hot);
-    EXPECT(logHas("at or below 1.25 for 3 pulses"), "not ended by the low ratio");
+    runFor(p, 6UL * 3600000UL);
+    EXPECT(hoursHot(p) > 5.0f && stateMachine.mode() == SystemMode::RECHARGE, "the recharge ended early");
     EXPECT(logHas("Recharge ratio 1.10"), "no ratio line");
-    EXPECT(runUntil(p, idle, 4UL * 3600000UL), "never finished");
-    EXPECT(logHas("Stop: S16 RECHARGE_COMPLETE"), "no S16 stop");
-}
-
-static void testRatioPlateauEnds() {
-    reset("Water ratio stuck at 2.0 (stopped falling): the hot phase ends at the 2 h minimum, not the 16 h max");
-    Plant p;
-    p.model = [](Plant& q) { ratioModel(q, 2.0f); };
-    EXPECT(startRecharge(p), "recharge start refused");
-    EXPECT(runUntil(p, [] { return logHas("Recharge end: water ratio") || idle(); }, 5UL * 3600000UL),
-           "the plateau never ended the hot phase");
+    EXPECT(!logHas("Recharge end: water ratio"), "the ratio ended the hot phase");
+    EXPECT(runUntil(p, idle, 20UL * 3600000UL), "never finished");
     const float hot = hoursHot(p);
-    EXPECT(hot >= 2.0f && hot < 2.1f, "ended %.2f h hot", hot);
-    EXPECT(logHas("stopped falling"), "not ended by the plateau");
-    EXPECT(runUntil(p, idle, 4UL * 3600000UL), "never finished");
+    EXPECT(logHas("16h max at temperature"), "not ended by the 16 h max");
     EXPECT(logHas("Stop: S16 RECHARGE_COMPLETE"), "no S16 stop");
-}
-
-static void testRatioStillFallingKeepsHeating() {
-    reset("Water ratio still falling about 18% an hour: no plateau end, runs until it reaches 1.25 (about 5.8 h)");
-    Plant p;
-    p.model = [](Plant& q) { ratioModel(q, 4.0f * expf(-0.2f * hoursHot(q))); };
-    EXPECT(startRecharge(p), "recharge start refused");
-    EXPECT(runUntil(p, [] { return logHas("Recharge end: water ratio") || idle(); }, 10UL * 3600000UL),
-           "the ratio never ended the hot phase");
-    const float hot = hoursHot(p);
-    EXPECT(!logHas("stopped falling"), "a falling ratio was taken as a plateau");
-    EXPECT(logHas("at or below 1.25"), "not ended by the low ratio");
-    EXPECT(hot > 5.5f && hot < 6.2f, "ended %.2f h hot", hot);
+    (void)hot;
 }
 
 static void testAmbientLostUsesFifteenPercentRule() {
@@ -1558,7 +1532,7 @@ static void testAmbientLostUsesFifteenPercentRule() {
         setAmbient(hoursHot(q) < 0.34f);
     };
     EXPECT(startRecharge(p), "recharge start refused");
-    EXPECT(runUntil(p, idle, 6UL * 3600000UL), "never finished");
+    EXPECT(runUntil(p, idle, 20UL * 3600000UL), "never finished");
     EXPECT(logHas("Recharge ratio"), "the ratio was never computed while ambient was there");
     EXPECT(!logHas("Recharge end: water ratio"), "the ratio ended it without an ambient reading");
     EXPECT(logHas("good 3/3"), "the 15%% rule did not end it");
@@ -1612,7 +1586,7 @@ static void testResumeLogsS16() {
     reset("S16 that resumes the dryer: one Stop: line and a log entry, no screen message, dryer runs");
     Plant p;
     startSaturatedDryer(p, Command::START_DRYER_MANUAL);
-    EXPECT(runUntil(p, [] { return stateMachine.mode() == SystemMode::DRYER_MANUAL; }, 8UL * 3600000UL),
+    EXPECT(runUntil(p, [] { return stateMachine.mode() == SystemMode::DRYER_MANUAL; }, 20UL * 3600000UL),
            "the dryer did not resume");
     EXPECT(logCount("Stop: S16 RECHARGE_COMPLETE mode=Recharge") == 1, "%u S16 Stop: lines",
            (unsigned)logCount("Stop: S16 RECHARGE_COMPLETE mode=Recharge"));
@@ -1629,7 +1603,7 @@ static void testResumeNeedsItsSensors() {
     reset("Auto Recharge done with From-Engine missing: Auto dryer not resumed, S16 says why (no S06)");
     Plant p;
     startSaturatedDryer(p, Command::START_DRYER_AUTO);
-    EXPECT(runUntil(p, [] { return logHas("Recharge phase 7"); }, 8UL * 3600000UL), "never reached the vent purge");
+    EXPECT(runUntil(p, [] { return logHas("Recharge phase 7"); }, 20UL * 3600000UL), "never reached the vent purge");
     p.fromValid = false;
     EXPECT(runUntil(p, idle, 3600000UL), "did not stop");
     EXPECT(logHas("Stop: S16 RECHARGE_COMPLETE"), "no S16");
@@ -1646,7 +1620,7 @@ static void testRechargeAcrossMillisRollover() {
     Plant p; p.model = dryingModel; p.nextPacketMs = hostNowMs;
     const uint32_t startMs = hostNowMs;
     EXPECT(startRecharge(p), "recharge start refused");
-    EXPECT(runUntil(p, idle, 8UL * 3600000UL), "recharge did not finish");
+    EXPECT(runUntil(p, idle, 20UL * 3600000UL), "recharge did not finish");
     EXPECT(hostNowMs < startMs, "the clock never wrapped");
     EXPECT(logHas("Stop: S16 RECHARGE_COMPLETE"), "no S16 after the wrap");
     EXPECT(!logHas("VENT_UNSTABLE") && !logHas("HEATUP_TIMEOUT") && !logHas("NO FLOW") && !logHas("HEATER_NO_RISE"),
@@ -1912,9 +1886,7 @@ int main(int argc, char** argv) {
     testSwitchOnSpikeNoS20();
     testStuckValveWithOneHighReading();
     testPurgeStrayReadingNoStop();
-    testRatioLowWaitsForMinimum();
-    testRatioPlateauEnds();
-    testRatioStillFallingKeepsHeating();
+    testRatioLoggedButDoesNotEndHotPhase();
     testAmbientLostUsesFifteenPercentRule();
     testVentWaitRestartsAfterDropout();
     testResumeLogsS16();

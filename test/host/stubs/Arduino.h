@@ -33,6 +33,9 @@ inline void delayMicroseconds(uint32_t) {}
 #define INPUT 0
 #define HIGH 1
 #define LOW 0
+#define INPUT_PULLUP 2
+#define OUTPUT_OPEN_DRAIN 3
+inline int digitalRead(int) { return 1; }  // the host bus is never stuck
 extern int hostMuxResetLevel;
 extern uint32_t hostMuxResetPulses;
 void pinMode(int pin, int mode);

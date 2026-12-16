@@ -298,9 +298,12 @@ static void testMuxLostS24() {
     EXPECT(hostNowMs - at >= SENSOR_LOSS_GRACE_MS, "stopped after %lu ms, before the grace",
            (unsigned long)(hostNowMs - at));
     EXPECT(hostMuxResetPulses > 0, "the mux was never reset");
+    EXPECT(logHas("Sensor bus: bus clear 1, SDA"), "the bus was never cleared while the mux was missing");
     hostBoard.muxPresent = true;
     runFor(p, SENSOR_BUS_RETRY_MS + 3000);
     EXPECT(toEngineReady() && pressureReady(), "readings did not come back with the mux");
+    EXPECT(logHas("mux answering again after"), "the recovery was not logged");
+    EXPECT(logHas("back by mux reset + bus clear"), "the recovery step was not logged");
 }
 
 static void testProbeDryingLocal() {
@@ -337,7 +340,7 @@ static void ratioModel(Plant8& p, float ratio) {
 }
 
 static void testRechargeCompletes8() {
-    reset("8DI-8RO recharge completes: vent checked in Pa on the median, hot phase ended by the water ratio");
+    reset("8DI-8RO recharge completes: vent checked in Pa on the median, 16 h hot phase, line purge, then the samples");
     Plant8 p;
     p.model = [](Plant8& q) {
         const float hours = q.hotSince == 0 ? 0.0f : (hostNowMs - q.hotSince) / 3600000.0f;
@@ -345,9 +348,11 @@ static void testRechargeCompletes8() {
     };
     runFor(p, 10000);
     EXPECT(stateMachine.command(Command::START_RECHARGE), "recharge start refused");
-    EXPECT(runUntil(p, idle, 6UL * 3600000UL, 20), "recharge did not finish in 6 h");
+    EXPECT(runUntil(p, idle, 20UL * 3600000UL, 20), "recharge did not finish in 20 h");
     EXPECT(logHas("Stop: S16 RECHARGE_COMPLETE"), "no S16 stop");
-    EXPECT(logHas("Recharge end: water ratio"), "the ratio did not end the hot phase");
+    EXPECT(!logHas("Recharge end: water ratio"), "the ratio ended the hot phase (RECHARGE_EARLY_END is 0)");
+    EXPECT(logHas("16h max at temperature"), "the 16 h max did not end the hot phase");
+    EXPECT(logHas("Line purge before the safety samples"), "no line purge before the samples");
     EXPECT(!logHas("NO FLOW") && !logHas("BLOCKED"), "a pulse failed the vent check");
     EXPECT(logCount("OK good") >= 20, "only %u good pulses", (unsigned)logCount("OK good"));
     EXPECT(hostBoard.sht[0].heaterCommands > 0, "the To-Engine probe was never dried (R1)");
