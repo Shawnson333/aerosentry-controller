@@ -221,14 +221,15 @@
 #define RECHARGE_COOLDOWN_TARGET_MAX_F     140.0f
 #define RECHARGE_FAILED_FAN_TEMP_F  120.0f     // Cool down (normal and failure) ends at or below this
 
-/* Recharge temperature (2026-11-21). Heat-up ramps the heater 30 s on / 15 s off
-   until the chamber first reaches 240F. Then the normal hold: heater off at
-   240F, back on at 235F (5F hysteresis).
-   Software thermal trip 255F (THERMAL_CHAMBER_F below uses this value).
-   Mechanical thermal fuse 266F (hardware, not firmware). */
-#define RECHARGE_TARGET_TEMP_F      240
+/* Recharge temperature (2026-11-21; target 245F and soft trip 260F by the user, 2026-12-15). Heat-up ramps the heater
+   30 s on / 15 s off until the chamber first reaches 245F. Then the normal hold: heater off at 245F, back on at 240F
+   (5F hysteresis). The 12-13/14 runs at a 240F target peaked at 246.2F (about 6F over), so 245F should peak near
+   251F: 9F under the soft trip, 15F under the fuse. The heating mat is rated to about 200C (user).
+   Software thermal trip 260F (THERMAL_CHAMBER_F below uses this value).
+   Mechanical thermal fuse 266F (hardware, not firmware; user: accurate to about 1F). */
+#define RECHARGE_TARGET_TEMP_F      245
 #define RECHARGE_TEMP_HYSTERESIS_F  5
-#define RECHARGE_SOFT_OVERTEMP_F  255    // Software thermal trip, stops all outputs
+#define RECHARGE_SOFT_OVERTEMP_F  260    // Software thermal trip, stops all outputs
 #define RECHARGE_HARD_OVERTEMP_F  266    // Mechanical thermal fuse, hardware only (documentation)
 
 /* Valve coil current sense. The sensor node reads a 1-ohm shunt in the valve
@@ -286,7 +287,7 @@
 
 /* Hard thermal stops. Chamber is the heater control sensor.
    The SHT40s should stay well below chamber temperature. */
-#define THERMAL_CHAMBER_F       RECHARGE_SOFT_OVERTEMP_F  // one number: 255F
+#define THERMAL_CHAMBER_F       RECHARGE_SOFT_OVERTEMP_F  // one number: 260F
 #define THERMAL_SENSOR_F        250
 
 /* ESP32-S3 die temperature, not case air. Starting guess so a hot

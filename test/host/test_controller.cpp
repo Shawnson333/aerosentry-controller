@@ -522,17 +522,17 @@ static void testWeakHeater() {
 }
 
 static void testThermalTrip() {
-    reset("Chamber over 255 F: immediate stop S11, everything off");
+    reset("Chamber over 260 F: immediate stop S11, everything off");
     Plant p; p.model = dryingModel;
     EXPECT(startRecharge(p), "recharge start refused");
     runFor(p, 60000);
-    p.chamberF = 260.0f;
+    p.chamberF = 265.0f;
     p.model = nullptr;
     EXPECT(runUntil(p, idle, 5000), "no thermal stop");
     EXPECT(logHas("Stop: S11 THERMAL_CHAMBER"), "no S11 stop");
     EXPECT(hostRelayPort0() == 0, "outputs left on");
     std::string m = takeMessage();
-    EXPECT(m.find("260 F") != std::string::npos, "message lacks the reading: %s", m.c_str());
+    EXPECT(m.find("265 F") != std::string::npos, "message lacks the reading: %s", m.c_str());
 }
 
 static void testDryerDropoutGrace() {
