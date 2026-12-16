@@ -118,3 +118,6 @@ Sizes (built): STATUS 215 bytes (version 2), EVENT 362, DIAG 709 (max payload 76
 - **[unverified]** RS485 pins and direction on both boards (demo code not read yet), the 8DI-8RO's automatic
   direction, termination defaults, and whether the non-isolated 4.3 needs a ground reference to the 8DI-8RO's
   isolated side on a longer cable.
+
+## Admin action 6: force cool down (2026-12-15)
+`PANEL_ADMIN_FORCE_COOLDOWN = 6` (arg unused): a running Recharge goes to cool down, line purge and the safety samples now (the Admin screen button "Force cool down"). Link version unchanged: an old controller ignores the action, an old panel simply has no button. Flash both boards to use it.

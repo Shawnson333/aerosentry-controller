@@ -60,14 +60,18 @@ void uiHandleStartResult(Command cmd) {
 /* Recharge safety text (user wording 2026-11-24). The old "Disconnect both
    engine lines" prompt predates the two isolation valves. */
 const char* uiRechargeSafetyText() {
-    static char text[320];
+    static char text[560];
     snprintf(text, sizeof(text),
              "Ensure the system is in a safe location.\n"
              "The chamber heats to %d F and the unit gets HOT.\n"
              "Water will be expelled from the discharge port.\n"
-             "Stopping early leaves the desiccant wet: the\n"
-             "dryer stays locked until a Recharge finishes.",
-             RECHARGE_TARGET_TEMP_F);
+             "It runs up to %lu h hot, then cools (to %.0f F above\n"
+             "the room, up to %lu h), purges the line %lu min and\n"
+             "checks the desiccant. Stop it any time: it then\n"
+             "cools, purges and checks before the dryer is free.",
+             RECHARGE_TARGET_TEMP_F, (unsigned long)(RECHARGE_MAX_MS / 3600000UL),
+             RECHARGE_COOLDOWN_ABOVE_AMBIENT_F, (unsigned long)(RECHARGE_COOLDOWN_MS / 3600000UL),
+             (unsigned long)(RECHARGE_PURGE_MS / 60000UL));
     return text;
 }
 
