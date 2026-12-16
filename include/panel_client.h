@@ -32,6 +32,7 @@ public:
     void stop();
     void setConfig(const ModeConfig& config);
     void endCycle();
+    void forceCooldown();
     bool clearLock();
     void dryProbe(PanelProbe probe);
     int clockGet(ClockField field);

@@ -175,6 +175,10 @@ static void handleAdmin(const PanelAdminMsg& a) {
             panelEndCycle();
             setResult(a.cmdId, true, nullptr);
             break;
+        case PANEL_ADMIN_FORCE_COOLDOWN:
+            panelForceCooldown();
+            setResult(a.cmdId, true, nullptr);
+            break;
         case PANEL_ADMIN_CLEAR_LOCK: {
             const bool ok = panelClearLock();
             setResult(a.cmdId, ok, "A cycle is running.");

@@ -29,7 +29,8 @@ enum class Command {
     START_RECHARGE,
     STOP,
     STOP_REMOTE,    // STOP from the remote page; same effect, its own stop code
-    STOP_ADMIN      // Admin > End cycle (bench tests only): ends any cycle at once, no cool down
+    STOP_ADMIN,     // Admin > End cycle (bench tests only): ends any cycle at once, no cool down
+    FORCE_COOLDOWN  // Admin > Force cool down (user, 2026-12-15): a Recharge goes to cool down, line purge and the safety samples now
 };
 
 /* Where a command came from. A remote start never arms Auto Recharge: only
@@ -177,6 +178,10 @@ private:
     bool _rechargeTriggeredByCycle; // true if recharge was triggered by saturation during dryer/auto
     SystemMode _rechargeResumeMode; // Cycle to resume after a successful auto recharge
     bool _rechargeFailure;          // true while running the failure cool down
+    /* A Stop (screen or remote) or Admin > Force cool down ends the hot phase gracefully (user, 2026-12-15): cool down, line purge
+       and the safety samples, and a pass clears the desiccant lock. A fault is still _rechargeFailure: cool down only. */
+    enum class RechargeEnd : uint8_t { NONE, USER, USER_REMOTE, ADMIN };
+    RechargeEnd _rechargeEnd;
     StopReason _rechargeFailureReason;
     bool _chamberReachedTarget;     // Arms the valve verification after real heat-up
     uint32_t _chamberReachedMs;     // millis() when the chamber first reached target; starts the long-pulse hour
@@ -241,6 +246,10 @@ private:
     /* Stop pressed during a recharge (user, 2026-12-02): the chamber cools with the
        valves venting outside first, like a failure cool down, then ends S01/S02. */
     void stopRecharge(StopReason reason);
+    void beginGracefulEnd(RechargeEnd kind);
+    void forceCooldown();
+    float coolDownTargetF() const;
+    float safetySampleRH(float* probeRH, float* probeC, float* ambientC) const;
     void enterMode(SystemMode newMode);
     /* End the cycle: all outputs off, valves closed, one log line, one message.
        detail replaces the default second line; afterCooldown adds the line

@@ -198,7 +198,7 @@
 #define RECHARGE_LONG_PULSE_AFTER_MS 3600000UL // Long pulses start this long after the chamber first reaches target
 #define RECHARGE_RAMP_ON_MS     30000UL    // Heat-up ramp: heater on 30 s
 #define RECHARGE_RAMP_OFF_MS    15000UL    // Heat-up ramp: heater off 15 s, until target is first reached
-#define RECHARGE_COOLDOWN_MS    7200000UL  // Recharge cool down, up to 2 hours (ends early at 120F), valves open loop
+#define RECHARGE_COOLDOWN_MS    10800000UL // Recharge cool down, up to 3 hours (user, 2026-12-15; was 2 h), valves open loop. Ends early at ambient + RECHARGE_COOLDOWN_ABOVE_AMBIENT_F, or at RECHARGE_FAILED_FAN_TEMP_F with no ambient reading and in every failure cool down
 /* Cool down pulses (user, 2026-12-11; was 10 s every 10 min): the mat thermistor cools much faster than the beads,
    so the exit air is still wet at 120 F. Same rhythm as the Recharge pulses, 10 s ON, 60 s OFF, until the chamber
    reads RECHARGE_FAILED_FAN_TEMP_F. Kept separate from the RECHARGE_PULSE_* values on purpose: edit these two only.
@@ -209,6 +209,16 @@
 #define SAFETY_PULSE_MS         10000UL    // Safety check pump run 10 sec
 #define SAFETY_SAMPLE_INTERVAL_MS 60000UL  // Safety check sample delay 1 min
 #define SAFETY_SAMPLE_COUNT     2          // Safety check runs twice
+/* Safety sample gate (user, 2026-12-15): 25% (was RECHARGE_TARGET_RH 15%). The dryer saturation stop is 40%, and a
+   cold chamber reads under 10%, so 25% still means dry air for the engine. With SAFETY_RH_AT_AMBIENT 1 the sample is
+   judged as the RH the same air has at the ambient temperature (what the engine sees once it cools), which reads higher
+   than the probe's own RH when the probe is warmer. Both are logged. */
+#define SAFETY_PASS_RH          25.0f
+#define SAFETY_RH_AT_AMBIENT    1
+/* Cool down end (user, 2026-12-15): the chamber at or below the ambient sensor + this many F (was a fixed 120 F, picked
+   when there was no ambient sensor). Capped at RECHARGE_COOLDOWN_TARGET_MAX_F so a hot hangar cannot end it too warm. */
+#define RECHARGE_COOLDOWN_ABOVE_AMBIENT_F  30.0f
+#define RECHARGE_COOLDOWN_TARGET_MAX_F     140.0f
 #define RECHARGE_FAILED_FAN_TEMP_F  120.0f     // Cool down (normal and failure) ends at or below this
 
 /* Recharge temperature (2026-11-21). Heat-up ramps the heater 30 s on / 15 s off

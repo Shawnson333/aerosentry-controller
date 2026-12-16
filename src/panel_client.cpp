@@ -298,6 +298,11 @@ void PanelClient::endCycle() {
     enqueue(PANEL_ADMIN, &m, sizeof(m), nullptr, false);
 }
 
+void PanelClient::forceCooldown() {
+    const PanelAdminMsg m = adminMsg(newId(), PANEL_ADMIN_FORCE_COOLDOWN, 0);
+    enqueue(PANEL_ADMIN, &m, sizeof(m), nullptr, false);
+}
+
 bool PanelClient::clearLock() {
     if (_status.running) return false;  // the controller refuses it too
     const PanelAdminMsg m = adminMsg(newId(), PANEL_ADMIN_CLEAR_LOCK, 0);

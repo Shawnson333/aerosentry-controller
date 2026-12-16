@@ -37,6 +37,12 @@ static void cbEndCycle(lv_event_t* e) {
     panelEndCycle();
 }
 
+/* A running Recharge goes to cool down, line purge and the safety samples now (panel_direct.cpp). */
+static void cbForceCooldown(lv_event_t* e) {
+    (void)e;
+    panelForceCooldown();
+}
+
 /* Bench tests only: clears the desiccant lock, idle only (panel_direct.cpp). */
 static void cbClearLock(lv_event_t* e) {
     (void)e;
@@ -87,6 +93,16 @@ void uiShowAdmin() {
         lv_label_set_text(clearLabel, "Clear lock");
         lv_obj_center(clearLabel);
         lv_obj_set_style_text_font(clearLabel, &lv_font_montserrat_20, 0);
+
+        lv_obj_t* forceCool = lv_btn_create(adminScreen);
+        lv_obj_set_size(forceCool, 190, 50);
+        lv_obj_align(forceCool, LV_ALIGN_TOP_LEFT, 10, 8);
+        lv_obj_set_style_bg_color(forceCool, lv_color_hex(UI_PANEL_COLOR), 0);
+        lv_obj_add_event_cb(forceCool, cbForceCooldown, LV_EVENT_CLICKED, nullptr);
+        lv_obj_t* forceLabel = lv_label_create(forceCool);
+        lv_label_set_text(forceLabel, "Force cool down");
+        lv_obj_center(forceLabel);
+        lv_obj_set_style_text_font(forceLabel, &lv_font_montserrat_20, 0);
 
         adminBody = lv_label_create(adminScreen);
         lv_obj_set_width(adminBody, 740);

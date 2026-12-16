@@ -244,6 +244,7 @@ StateMachine::StateMachine()
     , _rechargeTriggeredByCycle(false)
     , _rechargeResumeMode(SystemMode::IDLE)
     , _rechargeFailure(false)
+    , _rechargeEnd(RechargeEnd::NONE)
     , _rechargeFailureReason(StopReason::NONE)
     , _chamberReachedTarget(false)
     , _chamberReachedMs(0)
@@ -317,6 +318,7 @@ void StateMachine::begin() {
     _rechargeResumeMode = SystemMode::IDLE;
     _rechargeFailure = false;
     _rechargeFailureReason = StopReason::NONE;
+    _rechargeEnd = RechargeEnd::NONE;
     _chamberReachedTarget = false;
     _rechargeTimedOut = false;
     _ventRef = 0;
@@ -355,6 +357,10 @@ bool StateMachine::handleCommand() {
         const StopReason reason = cmd == Command::STOP ? StopReason::USER : StopReason::USER_REMOTE;
         if (_mode == SystemMode::RECHARGE) stopRecharge(reason);
         else stopWith(reason);
+        return true;
+    }
+    if (cmd == Command::FORCE_COOLDOWN) {
+        forceCooldown();
         return true;
     }
     if (cmd == Command::STOP_ADMIN) {
@@ -454,7 +460,7 @@ void StateMachine::update() {
 
 const char* StateMachine::startBlockReason(Command cmd, CommandSource source) const {
     if (cmd == Command::STOP || cmd == Command::STOP_REMOTE || cmd == Command::STOP_ADMIN ||
-        cmd == Command::NONE) {
+        cmd == Command::FORCE_COOLDOWN || cmd == Command::NONE) {
         return "Invalid start.";
     }
     if (_mode != SystemMode::IDLE) return "A cycle is already running.";
@@ -527,7 +533,8 @@ bool StateMachine::ventSensorOk() const {
 
 bool StateMachine::command(Command cmd, CommandSource source) {
     if (cmd == Command::NONE) return false;
-    const bool stop = cmd == Command::STOP || cmd == Command::STOP_REMOTE || cmd == Command::STOP_ADMIN;
+    const bool stop = cmd == Command::STOP || cmd == Command::STOP_REMOTE || cmd == Command::STOP_ADMIN ||
+                      cmd == Command::FORCE_COOLDOWN;
     if (!stop && startBlockReason(cmd, source) != nullptr) {
         Serial.println(startBlockReason(cmd, source));
         return false;
@@ -596,6 +603,7 @@ void StateMachine::enterMode(SystemMode newMode) {
             _valveEnergized = true;
             _rechargeFailure = false;
             _rechargeFailureReason = StopReason::NONE;
+            _rechargeEnd = RechargeEnd::NONE;
             _chamberReachedTarget = false;
             _rechargeTimedOut = false;
             _ventRef = 0;
@@ -660,6 +668,7 @@ void StateMachine::stopWith(StopReason reason, const char* detail, bool afterCoo
     }
     if (oldMode == SystemMode::RECHARGE) {
         _rechargeFailure = false;
+        _rechargeEnd = RechargeEnd::NONE;
         _chamberReachedTarget = false;
         _rechargeTimedOut = false;
         _rechargeTriggeredByCycle = false;
@@ -922,14 +931,15 @@ void StateMachine::updateRecharge(bool sensorsOk) {
             // to 120 as is, which is 248 F, so the cool down ended at once on every run.
             // Runs on time alone when the sensors are missing (failure cool down).
             const uint32_t cooldownMs = phaseElapsed();
+            const float coolTargetF = coolDownTargetF();
             const bool coolReached = chamberReady() &&
-                                     celsiusToFahrenheit(sensors.chamberTemp) <= RECHARGE_FAILED_FAN_TEMP_F;
+                                     celsiusToFahrenheit(sensors.chamberTemp) <= coolTargetF;
             if (coolReached || cooldownMs >= RECHARGE_COOLDOWN_MS) {
                 _pumpOn = false;
                 resetVentPulse();
                 if (coolReached) {
                     Serial.printf("Cool down done after %lu min: chamber at or below %.0f F\n",
-                                  (unsigned long)(cooldownMs / 60000UL), RECHARGE_FAILED_FAN_TEMP_F);
+                                  (unsigned long)(cooldownMs / 60000UL), coolTargetF);
                 } else {
                     Serial.printf("Cool down done after %lu min: time limit\n", (unsigned long)(cooldownMs / 60000UL));
                 }
@@ -991,23 +1001,28 @@ void StateMachine::updateRecharge(bool sensorsOk) {
             _pumpOn = false;
             if (phaseElapsed() >= SAFETY_SAMPLE_INTERVAL_MS) {
                 if (!toEngineSampleReady()) break;
-                if (sensors.toEngineRH <= RECHARGE_TARGET_RH) {
+                float probeRH = 0.0f, probeC = 0.0f, ambientC = NAN;
+                const float judgedRH = safetySampleRH(&probeRH, &probeC, &ambientC);
+                Serial.printf("Safety sample %u/%u: To-Engine %.1f%% at %.1f C = %.1f%% at ambient %.1f C, gate %.0f%%\n",
+                              (unsigned)(_safetyCheckCount + 1), SAFETY_SAMPLE_COUNT, probeRH, probeC, judgedRH,
+                              ambientC, SAFETY_PASS_RH);
+                if (judgedRH <= SAFETY_PASS_RH) {
                     _safetyCheckCount++;
                     if (_safetyCheckCount >= SAFETY_SAMPLE_COUNT) {
                         // Passed (the line was purged before the samples): finishRecharge() seals
                         // the system (or resumes the dryer cycle).
-                        Serial.println(F("Cool down safety check passed - sealing"));
+                        Serial.println(F("Safety check passed - sealing"));
                         finishRecharge();
                         return;
                     }
                 } else {
-                    Serial.printf("Safety sample above %.0f%% - fail safe to idle (%s)\n", RECHARGE_TARGET_RH,
+                    Serial.printf("Safety sample above %.0f%% - fail safe to idle (%s)\n", SAFETY_PASS_RH,
                                   probeDriedWithin(Probe::TO_ENGINE, SAFETY_PREP_DRIED_MS + SAFETY_SAMPLE_INTERVAL_MS)
                                       ? "dried probe" : "probe not dried");
                     _valveEnergized = false;
                     char detail[96];
                     snprintf(detail, sizeof(detail), "To-Engine read %.1f%% after the cool down. It must be %.0f%% or less.",
-                             sensors.toEngineRH, RECHARGE_TARGET_RH);
+                             judgedRH, SAFETY_PASS_RH);
                     stopWith(StopReason::SAFETY_FAILED, detail);
                     return;
                 }
@@ -1072,6 +1087,18 @@ void StateMachine::updateRecharge(bool sensorsOk) {
 /* Water vapour pressure in kPa (Magnus, the formula of tools/recharge_moisture.py). */
 static float vapourKpa(float rh, float celsius) {
     return rh / 100.0f * 0.61094f * expf(17.625f * celsius / (celsius + 243.04f));
+}
+
+/* The To-Engine reading a safety sample is judged on: the RH the same air has at the ambient temperature
+   (SAFETY_RH_AT_AMBIENT), else the probe's own RH. */
+float StateMachine::safetySampleRH(float* probeRH, float* probeC, float* ambientC) const {
+    *probeRH = sensors.toEngineRH;
+    *probeC = sensors.toEngineTemp;
+    *ambientC = ambientReady() ? sensors.ambientTemp : NAN;
+    if (!SAFETY_RH_AT_AMBIENT || !ambientReady()) return sensors.toEngineRH;
+    const float satAtAmbient = vapourKpa(100.0f, sensors.ambientTemp);
+    if (!(satAtAmbient > 0.0f)) return sensors.toEngineRH;
+    return vapourKpa(sensors.toEngineRH, sensors.toEngineTemp) / satAtAmbient * 100.0f;
 }
 
 void StateMachine::resetRechargeRatio() {
@@ -1149,6 +1176,22 @@ bool StateMachine::rechargeRatioDone() {
 void StateMachine::finishRecharge() {
     _valveEnergized = false;
     runStateSetBeadsWet(false);
+    if (_rechargeEnd != RechargeEnd::NONE) {
+        // Ended early on purpose (Stop, remote Stop, Admin force): the checks passed, so the lock is clear.
+        const RechargeEnd kind = _rechargeEnd;
+        const StopReason reason = kind == RechargeEnd::USER ? StopReason::USER
+                                : kind == RechargeEnd::USER_REMOTE ? StopReason::USER_REMOTE
+                                                                   : StopReason::RECHARGE_COMPLETE;
+        Serial.println(F("Recharge ended early, safety check passed - desiccant lock cleared"));
+        stopWith(reason, "Ended early: cooled, line purged and the safety check passed. The dryer is available.");
+        if (kind != RechargeEnd::ADMIN) {
+            snprintf(_stopText, sizeof(_stopText),
+                     "Recharge ended early.\nCooled, line purged and the safety check passed.\n"
+                     "The dryer is available. Code S%02u.", (unsigned)reason);
+            _stopMessage = _stopText;
+        }
+        return;
+    }
     const bool resumeWanted = _rechargeTriggeredByCycle &&
                               (_rechargeResumeMode == SystemMode::DRYER_MANUAL ||
                                _rechargeResumeMode == SystemMode::DRYER_AUTO);
@@ -1422,34 +1465,76 @@ void StateMachine::setValve(bool on) {
     }
 }
 
-/* Stop during a recharge (user, 2026-12-02). See statemachine.h. */
+/* Stop during a recharge (user, 2026-12-02; graceful since 2026-12-15). A Stop in the hot phase or the
+   cool down does not abort: the chamber cools with the valves venting outside, the line is purged and the safety
+   samples decide, and a pass clears the desiccant lock. A Stop during the line purge or the samples ends at once
+   (the chamber is cool) with the lock still set. A fault is different: failure cool down only, no samples. */
 void StateMachine::stopRecharge(StopReason reason) {
-    if (_rechargeFailure) {
+    switch (_rechargePhase) {
+        case RechargePhase::SAFETY_PREP:
+        case RechargePhase::SAFETY_PULSE:
+        case RechargePhase::SAFETY_WAIT:
+        case RechargePhase::PURGE:
+            Serial.printf("Recharge stop requested (%s) - already cool, ending now\n", stopReasonName(reason));
+            rechargeFailureCooldown(reason);  // stops at once; the lock stays set
+            return;
+        default:
+            break;
+    }
+    if (_rechargeFailure || _rechargeEnd != RechargeEnd::NONE) {
         // Already cooling (an earlier Stop or a fault). There is no second, faster
         // stop (user, 2026-12-02): in a real emergency, unplug the unit.
-        Serial.println(F("Stop during the recharge cool down - it ends by itself at 120 F"));
+        Serial.println(F("Stop during the recharge cool down - it ends by itself"));
         snprintf(_stopText, sizeof(_stopText),
-                 "The Recharge is already cooling down,\nwith the valves venting outside.\n"
-                 "It stops by itself at %.0f F.\nIn an emergency, unplug the unit.",
-                 RECHARGE_FAILED_FAN_TEMP_F);
+                 "The Recharge is already ending: cool down with the valves\nventing outside"
+                 "%s.\nIn an emergency, unplug the unit.",
+                 _rechargeFailure ? "" : ", a line purge, then the safety check");
         _stopMessage = _stopText;
         return;
     }
-    const bool hot = _rechargePhase == RechargePhase::HEATING ||
-                     _rechargePhase == RechargePhase::PULSE_ON ||
-                     _rechargePhase == RechargePhase::PULSE_WAIT ||
-                     _rechargePhase == RechargePhase::COOLDOWN;
-    Serial.printf("Recharge stop requested (%s)%s\n", stopReasonName(reason),
-                  hot ? " - cool down first, valves stay open" : " - already cool");
-    // A stopped recharge never resumes a dryer cycle and leaves the desiccant lock set.
-    rechargeFailureCooldown(reason);
-    if (_mode != SystemMode::RECHARGE) return;  // already cool (safety check or purge): stopped now
+    beginGracefulEnd(reason == StopReason::USER ? RechargeEnd::USER : RechargeEnd::USER_REMOTE);
     snprintf(_stopText, sizeof(_stopText),
-             "Stopping the Recharge.\nThe chamber cools first, with the valves venting\n"
-             "outside. It stops by itself at %.0f F.\n"
-             "The dryer stays locked until a full Recharge finishes.",
-             RECHARGE_FAILED_FAN_TEMP_F);
+             "Ending the Recharge.\nThe chamber cools first (to %.0f F above the\nambient, up to %lu h), with the valves venting outside, "
+             "then a %lu min line purge and the safety check.\nThe dryer is available once the check passes.",
+             RECHARGE_COOLDOWN_ABOVE_AMBIENT_F, (unsigned long)(RECHARGE_COOLDOWN_MS / 3600000UL),
+             (unsigned long)(RECHARGE_PURGE_MS / 60000UL));
     _stopMessage = _stopText;
+}
+
+/* The hot phase ends now: cool down, line purge, safety samples (Stop, remote Stop, Admin force). */
+void StateMachine::beginGracefulEnd(RechargeEnd kind) {
+    _rechargeEnd = kind;
+    _rechargeTriggeredByCycle = false;  // an ended recharge never resumes a dryer cycle
+    _heaterOn = false;
+    _pumpOn = false;
+    resetVentPulse();
+    Serial.printf("Recharge end requested (%s) - cool down, line purge, then the safety samples\n",
+                  kind == RechargeEnd::USER ? "Stop" : kind == RechargeEnd::USER_REMOTE ? "remote Stop" : "Admin force");
+    if (_rechargePhase != RechargePhase::COOLDOWN) setRechargePhase(RechargePhase::COOLDOWN);
+}
+
+/* Admin > Force cool down (user, 2026-12-15): from any hot phase, go to cool down and the checks now. */
+void StateMachine::forceCooldown() {
+    if (_mode != SystemMode::RECHARGE) {
+        Serial.println(F("Admin: Force cool down refused, no Recharge is running"));
+        return;
+    }
+    if (_rechargeFailure || _rechargeEnd != RechargeEnd::NONE || _rechargePhase == RechargePhase::COOLDOWN ||
+        _rechargePhase == RechargePhase::SAFETY_PREP || _rechargePhase == RechargePhase::SAFETY_PULSE ||
+        _rechargePhase == RechargePhase::SAFETY_WAIT || _rechargePhase == RechargePhase::PURGE) {
+        Serial.println(F("Admin: Force cool down ignored, the Recharge is already ending"));
+        return;
+    }
+    Serial.println(F("Admin: Force cool down pressed"));
+    beginGracefulEnd(RechargeEnd::ADMIN);
+}
+
+/* Cool down end temperature: ambient + RECHARGE_COOLDOWN_ABOVE_AMBIENT_F (capped) in a normal end, the old fixed
+   RECHARGE_FAILED_FAN_TEMP_F with no ambient reading and in every failure cool down. */
+float StateMachine::coolDownTargetF() const {
+    if (_rechargeFailure || !ambientReady()) return RECHARGE_FAILED_FAN_TEMP_F;
+    const float target = celsiusToFahrenheit(sensors.ambientTemp) + RECHARGE_COOLDOWN_ABOVE_AMBIENT_F;
+    return target > RECHARGE_COOLDOWN_TARGET_MAX_F ? RECHARGE_COOLDOWN_TARGET_MAX_F : target;
 }
 
 /* On any recharge failure, keep venting outside and cool the chamber before
@@ -2009,10 +2094,8 @@ const char* StateMachine::statusText() const {
                 case RechargePhase::COOLDOWN:
                     formatDuration(remain, sizeof(remain), phaseRemaining(RECHARGE_COOLDOWN_MS));
                     snprintf(buf, sizeof(buf), "%s %s, vent outside",
-                             !_rechargeFailure ? "Cool down"
-                             : (_rechargeFailureReason == StopReason::USER ||
-                                _rechargeFailureReason == StopReason::USER_REMOTE)
-                                 ? "Stopping: cool down" : "Fault cool down",
+                             _rechargeFailure ? "Fault cool down"
+                             : _rechargeEnd != RechargeEnd::NONE ? "Ending: cool down" : "Cool down",
                              remain);
                     return buf;
                 case RechargePhase::SAFETY_PULSE:

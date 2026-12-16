@@ -79,6 +79,7 @@ void panelSetConfig(const ModeConfig& config);
 
 /* Admin (bench tests). */
 void panelEndCycle();                   // S22, no cool down
+void panelForceCooldown();              // Recharge: cool down, line purge and the safety samples now
 bool panelClearLock();                  // false = refused (a cycle is running)
 void panelDryProbe(PanelProbe probe);   // SHT40 heater pulses
 

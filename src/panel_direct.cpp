@@ -74,6 +74,12 @@ void panelEndCycle() {
     stateMachine.command(Command::STOP_ADMIN);
 }
 
+/* Bench tests (user, 2026-12-15): a running Recharge goes to cool down, line purge and the safety samples now. */
+void panelForceCooldown() {
+    Serial.println(F("Admin: Force cool down pressed"));
+    stateMachine.command(Command::FORCE_COOLDOWN);
+}
+
 /* Bench tests only (user, 2026-12-03): clears the desiccant lock so a dryer can
    start without a full recharge first. Idle only; logged. */
 bool panelClearLock() {

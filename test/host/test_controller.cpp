@@ -760,7 +760,7 @@ static void testLocalDryerArmsAutoRecharge() {
 }
 
 static void testStopDuringRechargeCoolsFirst() {
-    reset("Stop while hot: cool down venting outside, a second Stop does not cut it, then S01; lock stays");
+    reset("Stop while hot: cool down venting outside, line purge, safety samples, then S01 and the lock clears");
     Plant p; p.model = dryingModel;
     EXPECT(startRecharge(p), "recharge start refused");
     EXPECT(runUntil(p, [] { return logHas("Recharge phase 2"); }, 3600000UL), "never reached PULSE_WAIT");
@@ -770,24 +770,77 @@ static void testStopDuringRechargeCoolsFirst() {
     EXPECT(stateMachine.mode() == SystemMode::RECHARGE, "Stop ended the recharge at once");
     EXPECT(!heaterRelay(), "heater on after Stop");
     EXPECT(valvesRelay(), "valves closed while the chamber is hot");
-    EXPECT(strstr(stateMachine.statusText(), "Stopping: cool down") != nullptr, "status: %s",
+    EXPECT(strstr(stateMachine.statusText(), "Ending: cool down") != nullptr, "status: %s",
            stateMachine.statusText());
     std::string m = takeMessage();
-    EXPECT(m.find("Stopping the Recharge") != std::string::npos, "message: %s", m.c_str());
+    EXPECT(m.find("Ending the Recharge") != std::string::npos, "message: %s", m.c_str());
     stateMachine.command(Command::STOP);
     runFor(p, 1000);
     EXPECT(stateMachine.mode() == SystemMode::RECHARGE, "a second Stop ended the cool down");
     m = takeMessage();
     EXPECT(m.find("unplug the unit") != std::string::npos, "message: %s", m.c_str());
     bool heated = false;
-    EXPECT(runUntil(p, [&] { if (heaterRelay()) heated = true; return idle(); }, RECHARGE_COOLDOWN_MS + 60000UL),
-           "cool down never ended");
+    EXPECT(runUntil(p, [&] { if (heaterRelay()) heated = true; return idle(); },
+                    RECHARGE_COOLDOWN_MS + RECHARGE_PURGE_MS + 3600000UL),
+           "cool down, purge and samples never ended");
     EXPECT(!heated, "heater came back on after Stop");
     EXPECT(logHas("chamber at or below 120 F"), "did not cool to 120 F");
+    EXPECT(logHas("Line purge before the safety samples"), "no line purge before the samples");
+    EXPECT(logHas("Safety sample 1/"), "no safety sample line");
+    EXPECT(logHas("Recharge ended early, safety check passed"), "no early-end pass line");
     EXPECT(logCount("Stop: S01 USER_STOP") == 1, "S01 logged %u times", (unsigned)logCount("Stop: S01 USER_STOP"));
-    EXPECT(hostBeadsWet, "a stopped recharge cleared the desiccant lock");
+    EXPECT(!hostBeadsWet, "a passed early end left the desiccant lock set");
     m = takeMessage();
-    EXPECT(m.empty(), "the final S01 left a message: %s", m.c_str());
+    EXPECT(m.find("Recharge ended early") != std::string::npos && m.find("Code S01") != std::string::npos,
+           "the final message: %s", m.c_str());
+}
+
+static void wetAfterCoolModel(Plant& q) {
+    dryingModel(q);
+    if (q.hotSince != 0 && q.chamberF < 130.0f) q.toRH = 60.0f;  // still wet at the checks
+}
+
+static void testStopThenWetSamplesLockStays() {
+    reset("Stop while hot, exhaust still wet at the samples: S15, the lock stays set");
+    Plant p; p.model = wetAfterCoolModel;
+    EXPECT(startRecharge(p), "recharge start refused");
+    EXPECT(runUntil(p, [] { return logHas("Recharge phase 2"); }, 3600000UL), "never reached PULSE_WAIT");
+    stateMachine.command(Command::STOP);
+    EXPECT(runUntil(p, idle, RECHARGE_COOLDOWN_MS + RECHARGE_PURGE_MS + 3600000UL), "never ended");
+    EXPECT(logHas("Stop: S15 SAFETY_FAILED"), "no S15");
+    EXPECT(hostBeadsWet, "a failed check cleared the desiccant lock");
+}
+
+static void testStopDuringPurgeEndsAtOnce() {
+    reset("Stop during the line purge: ends at once (already cool), the lock stays set");
+    Plant p; p.model = dryingModel;
+    EXPECT(startRecharge(p), "recharge start refused");
+    EXPECT(runUntil(p, [] { return logHas("Recharge phase 2"); }, 3600000UL), "never reached PULSE_WAIT");
+    stateMachine.command(Command::STOP);
+    EXPECT(runUntil(p, [] { return logHas("Line purge before the safety samples"); },
+                    RECHARGE_COOLDOWN_MS + 600000UL), "never reached the line purge");
+    runFor(p, 20000);
+    stateMachine.command(Command::STOP);
+    runFor(p, 2000);
+    EXPECT(idle(), "Stop in the purge did not end it");
+    EXPECT(hostBeadsWet, "an aborted check cleared the lock");
+}
+
+static void testAdminForceCooldown() {
+    reset("Admin force cool down while hot: cool down, line purge, samples, S16 and the lock clears");
+    Plant p; p.model = dryingModel;
+    EXPECT(startRecharge(p), "recharge start refused");
+    EXPECT(runUntil(p, [] { return logHas("Recharge phase 2"); }, 3600000UL), "never reached PULSE_WAIT");
+    panelForceCooldown();
+    runFor(p, 1000);
+    EXPECT(stateMachine.mode() == SystemMode::RECHARGE && !heaterRelay(), "force cool down did not start the cool down");
+    EXPECT(logHas("Recharge end requested (Admin force)"), "not logged");
+    EXPECT(runUntil(p, idle, RECHARGE_COOLDOWN_MS + RECHARGE_PURGE_MS + 3600000UL), "never ended");
+    EXPECT(logHas("Stop: S16 RECHARGE_COMPLETE"), "no S16");
+    EXPECT(!hostBeadsWet, "the lock stayed set after a passed forced end");
+    panelForceCooldown();
+    runFor(p, 1000);
+    EXPECT(logHas("Force cool down refused"), "a force cool down with no Recharge was not refused");
 }
 
 static void testRemoteStopDuringRecharge() {
@@ -799,7 +852,7 @@ static void testRemoteStopDuringRecharge() {
     runFor(p, 1000);
     EXPECT(stateMachine.mode() == SystemMode::RECHARGE, "remote Stop ended the recharge at once");
     EXPECT(logHas("Recharge cools down first"), "ack does not say it cools down first");
-    EXPECT(runUntil(p, idle, RECHARGE_COOLDOWN_MS + 60000UL), "cool down never ended");
+    EXPECT(runUntil(p, idle, RECHARGE_COOLDOWN_MS + RECHARGE_PURGE_MS + 3600000UL), "cool down never ended");
     EXPECT(logHas("Stop: S02 REMOTE_STOP"), "no S02 stop");
 }
 
@@ -855,8 +908,8 @@ static void testPanelStartStopAndRefusal() {
     runFor(p, 1000);
     EXPECT(stateMachine.mode() == SystemMode::RECHARGE, "panel STOP skipped the recharge cool down");
     const char* m = panelTakeStopMessage();
-    EXPECT(m != nullptr && strstr(m, "Stopping the Recharge") != nullptr, "no cool-down message for the screen");
-    EXPECT(runUntil(p, idle, RECHARGE_COOLDOWN_MS + 60000UL), "cool down never ended after a panel STOP");
+    EXPECT(m != nullptr && strstr(m, "Ending the Recharge") != nullptr, "no cool-down message for the screen");
+    EXPECT(runUntil(p, idle, RECHARGE_COOLDOWN_MS + RECHARGE_PURGE_MS + 3600000UL), "cool down never ended after a panel STOP");
     EXPECT(logHas("Stop: S01 USER"), "panel STOP not logged as S01");
     static PanelDiag d;
     panelDiag(d);
@@ -1869,6 +1922,9 @@ int main(int argc, char** argv) {
     testStopDuringRechargeCoolsFirst();
     testRemoteStopDuringRecharge();
     testDesiccantLock();
+    testStopThenWetSamplesLockStays();
+    testStopDuringPurgeEndsAtOnce();
+    testAdminForceCooldown();
     testAdminEndCycle();
     testRelayTestPulse();
     testDuplicatePacketsCountedOnce();

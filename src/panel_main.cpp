@@ -41,6 +41,7 @@ void panelStart(Command cmd, PanelResultFn onResult) { client.start(cmd, onResul
 void panelStop() { client.stop(); }
 void panelSetConfig(const ModeConfig& config) { client.setConfig(config); }
 void panelEndCycle() { client.endCycle(); }
+void panelForceCooldown() { client.forceCooldown(); }
 bool panelClearLock() { return client.clearLock(); }
 void panelDryProbe(PanelProbe probe) { client.dryProbe(probe); }
 int panelClockGet(ClockField field) { return client.clockGet(field); }

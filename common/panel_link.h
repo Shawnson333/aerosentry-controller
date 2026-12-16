@@ -52,6 +52,7 @@ enum PanelAdminAction : uint8_t {
     PANEL_ADMIN_DRY_PROBE    = 3,  // arg 0 To-Engine, 1 From-Engine
     PANEL_ADMIN_CLOCK_ADJUST = 4,  // arg: field in bits 0-7, signed delta in bits 8-15
     PANEL_ADMIN_CLOCK_COMMIT = 5,
+    PANEL_ADMIN_FORCE_COOLDOWN = 6,  // 2026-12-15: a Recharge goes to cool down, line purge and the safety samples (no version bump: an old controller ignores it)
 };
 
 #define PANEL_POLL_WANT_DIAG    0x01
