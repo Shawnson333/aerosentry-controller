@@ -193,7 +193,15 @@
 #define RECHARGE_RATIO_KEEP_MS    300000UL   // keep one ratio every 5 min for that comparison
 #define RECHARGE_PULSE_ON_MS    10000UL    // Recharge pump on time, first hour
 #define RECHARGE_FIRST_PULSE_MS 10000UL    // First pulse also flushes the soaked probes
-#define RECHARGE_PULSE_WAIT_MS  60000UL    // Recharge pump off time between pulses (1 min, both stages)
+#define RECHARGE_PULSE_WAIT_MS  60000UL    // Recharge pump off time between pulses, first stage (the staged table below overrides it later)
+/* Heat soak and pump stages (user, 2026-12-15). When the chamber first reaches target: one 10 s vent-check pulse
+   (RECHARGE_FIRST_PULSE_MS, judged like any pulse), then RECHARGE_SOAK_MS with the pump off so the bed heats through
+   (silica conducts heat poorly), then pulses of RECHARGE_PULSE_ON_MS. The OFF time between pulses steps down each
+   RECHARGE_STAGE_MS counted from the end of the soak; the last value holds for the rest of the run. Edit the list to
+   retune: more air later in the run, when most of the water is gone. */
+#define RECHARGE_SOAK_MS        900000UL   // 15 min heat soak at temperature, pump off
+#define RECHARGE_STAGE_MS       3600000UL  // each stage lasts one hour
+#define RECHARGE_STAGE_WAITS_MS {60000UL, 50000UL, 40000UL, 30000UL}  // pump OFF time per stage; the last holds
 #define RECHARGE_LONG_PULSE_ON_MS    10000UL   // Pump on time after the first hour. Same as the first hour for now (10 s). Longer pulses dropped the To-Engine exit air from about 150F to 130F, which means the beads were running cooler. Raise this to try longer pulses again.
 #define RECHARGE_LONG_PULSE_AFTER_MS 3600000UL // Long pulses start this long after the chamber first reaches target
 #define RECHARGE_RAMP_ON_MS     30000UL    // Heat-up ramp: heater on 30 s
@@ -304,7 +312,15 @@
 #define PROBE_DRY_PULSES_LONG           3          // safety samples and the post-recharge series
 #define PROBE_REQUEST_RETRY_MS          2000UL     // resend an unacknowledged heat request
 #define PROBE_REQUEST_TRIES             4
-#define RECHARGE_PROBE_DRY_AT_MS        15000UL    // R1: dry To-Engine this far into each 60 s pulse wait
+#define RECHARGE_PROBE_DRY_AT_MS        15000UL    // R1: dry To-Engine this far into each pulse wait (earlier when the wait is short, see RECHARGE_PROBE_DRY_LEAD_MS)
+#define RECHARGE_PROBE_DRY_LEAD_MS      25000UL    // R1: the burn-off (2 pulses and the recovery) needs this long before the next pump pulse
+/* Probe water control in a Recharge (user, 2026-12-15): standing water on the probe was a real problem, so it is dried on a
+   schedule on top of the rules above. Hot phase: every PROBE_RECHARGE_HOT_INTERVAL_MS, and before every sample while the air at the
+   probe is within PROBE_RECHARGE_MARGIN_C of its dew point. Cool down, line purge and safety check: every
+   PROBE_RECHARGE_COOL_INTERVAL_MS, so the probe is clean when the samples start. */
+#define PROBE_RECHARGE_HOT_INTERVAL_MS  300000UL   // 5 min
+#define PROBE_RECHARGE_COOL_INTERVAL_MS 120000UL   // 2 min
+#define PROBE_RECHARGE_MARGIN_C         15.0f
 #define SAFETY_PREP_MAX_MS              240000UL   // R1: wait at most this long for the probe before a safety pulse
 #define SAFETY_PREP_DRIED_MS            180000UL   // ...a burn-off this recent counts
 #define AUTO_PROBE_WAIT_MAX_MS          60000UL    // R1: an auto dryer decision waits this long at most for the probe

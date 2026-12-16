@@ -146,7 +146,7 @@ private:
     enum class ManualPhase { ON, OFF };
     enum class AutoPhase { DRYING, COOLDOWN, QUICK_SAMPLE, WAITING, SAMPLE_RUN, SAMPLE_SETTLE };
     // SAFETY_PREP (6, 2026-11-24) dries the To-Engine probe before each safety pulse.
-    enum class RechargePhase { HEATING, PULSE_ON, PULSE_WAIT, COOLDOWN, SAFETY_PULSE, SAFETY_WAIT, SAFETY_PREP, PURGE };
+    enum class RechargePhase { HEATING, PULSE_ON, PULSE_WAIT, COOLDOWN, SAFETY_PULSE, SAFETY_WAIT, SAFETY_PREP, PURGE, SOAK };  // SOAK added last so the logged phase numbers stay as they were
 
     SystemMode _mode;
     Command _pendingCmd;
@@ -182,6 +182,19 @@ private:
        and the safety samples, and a pass clears the desiccant lock. A fault is still _rechargeFailure: cool down only. */
     enum class RechargeEnd : uint8_t { NONE, USER, USER_REMOTE, ADMIN };
     RechargeEnd _rechargeEnd;
+    bool _soakDone = false;             // the first vent-check pulse and the heat soak are over
+    uint32_t _pulsingStartMs = 0;       // millis() when the soak ended: the pump stages count from here
+    /* One clean record per pulse cycle (2026-12-15): the last few clean To-Engine readings before a pulse, and the
+       highest one during it. */
+    static const uint8_t CYCLE_RING = 12;
+    float _cycleBase[CYCLE_RING] = {};
+    uint32_t _cycleBaseMs[CYCLE_RING] = {};
+    uint8_t _cycleBaseCount = 0;
+    uint8_t _cycleBaseHead = 0;
+    uint32_t _cycleToStamp = 0;
+    float _cyclePeak = NAN;
+    float _cycleLast = NAN;
+    uint32_t _cycleNo = 0;
     StopReason _rechargeFailureReason;
     bool _chamberReachedTarget;     // Arms the valve verification after real heat-up
     uint32_t _chamberReachedMs;     // millis() when the chamber first reached target; starts the long-pulse hour
@@ -247,6 +260,9 @@ private:
        valves venting outside first, like a failure cool down, then ends S01/S02. */
     void stopRecharge(StopReason reason);
     void beginGracefulEnd(RechargeEnd kind);
+    uint32_t stageWaitMs() const;
+    void cycleTrack();
+    void printCycleRecord(uint32_t pulseMs);
     void forceCooldown();
     float coolDownTargetF() const;
     float safetySampleRH(float* probeRH, float* probeC, float* ambientC) const;

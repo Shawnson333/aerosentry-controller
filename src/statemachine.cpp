@@ -13,6 +13,8 @@
 #include "probe_care.h"
 #include <math.h>
 
+static float vapourKpa(float rh, float celsius);
+
 static float celsiusToFahrenheit(float celsius) {
     return celsius * 9.0f / 5.0f + 32.0f;
 }
@@ -604,6 +606,12 @@ void StateMachine::enterMode(SystemMode newMode) {
             _rechargeFailure = false;
             _rechargeFailureReason = StopReason::NONE;
             _rechargeEnd = RechargeEnd::NONE;
+            _soakDone = false;
+            _pulsingStartMs = 0;
+            _cycleBaseCount = 0;
+            _cycleBaseHead = 0;
+            _cyclePeak = NAN;
+            _cycleNo = 0;
             _chamberReachedTarget = false;
             _rechargeTimedOut = false;
             _ventRef = 0;
@@ -808,6 +816,7 @@ void StateMachine::updateRecharge(bool sensorsOk) {
     if (!_rechargeTimedOut && _chamberReachedTarget &&
         millis() - _chamberReachedMs >= RECHARGE_MAX_MS &&
         (_rechargePhase == RechargePhase::PULSE_ON ||
+         _rechargePhase == RechargePhase::SOAK ||
          _rechargePhase == RechargePhase::PULSE_WAIT)) {
         // Max run time, counted from the moment the chamber first reached target
         // (heat-up does not count). Latch it once so it cannot re-fire and run the normal cool down and safety check before
@@ -844,6 +853,9 @@ void StateMachine::updateRecharge(bool sensorsOk) {
         return;
     }
 
+    probeCareSetStage(cooling ? ProbeStage::RECHARGE_COOL : ProbeStage::RECHARGE_HOT);
+    cycleTrack();
+
     switch (_rechargePhase) {
         case RechargePhase::HEATING:
             _pumpOn = false;
@@ -878,6 +890,7 @@ void StateMachine::updateRecharge(bool sensorsOk) {
                 break;
             }
             if (_pulseCount < 255) _pulseCount++;
+            printCycleRecord(pulseMs);
             // R1: the probe was dried during the wait. A reading taken while it is
             // still heating or recovering is not counted either way.
             const bool probeHeld = probeBusy(Probe::TO_ENGINE);
@@ -892,7 +905,7 @@ void StateMachine::updateRecharge(bool sensorsOk) {
                           toEngineSampleReady() ? sensors.toEngineRH : -1.0f,
                           _rechargeGoodCycles, RECHARGE_GOOD_CYCLES,
                           probeHeld ? " (probe still drying, not counted)"
-                                    : (probeDriedWithin(Probe::TO_ENGINE, RECHARGE_PULSE_WAIT_MS * 2)
+                                    : (probeDriedWithin(Probe::TO_ENGINE, PROBE_RECHARGE_HOT_INTERVAL_MS * 2)
                                            ? " (dried probe)" : " (probe not dried)"));
             // End rule (2026-12-10): with a fresh ambient reading the water ratio decides;
             // without one, today's RECHARGE_TARGET_RH rule (the 4.3 has no ambient sensor).
@@ -906,19 +919,44 @@ void StateMachine::updateRecharge(bool sensorsOk) {
                 setRechargePhase(RechargePhase::COOLDOWN);
                 return;
             }
+            if (!_soakDone) {
+                // The first pulse proved the vent path with the chamber at temperature. Now the heat soak.
+                _soakDone = true;
+                Serial.printf("Heat soak %lu min, pump off\n", (unsigned long)(RECHARGE_SOAK_MS / 60000UL));
+                setRechargePhase(RechargePhase::SOAK);
+                break;
+            }
             setRechargePhase(RechargePhase::PULSE_WAIT);
             break;
         }
+        case RechargePhase::SOAK:
+            _pumpOn = false;
+            if (phaseElapsed() >= RECHARGE_SOAK_MS) {
+                _pulsingStartMs = millis();
+                Serial.println(F("Heat soak done - pump stages start"));
+                setRechargePhase(RechargePhase::PULSE_ON);
+            }
+            break;
         case RechargePhase::PULSE_WAIT:
             _pumpOn = false;
             // R1: dry the To-Engine probe during the wait so the next pulse-end
             // sample reads the exhaust, not water left on the chip. The pump is off
             // here, so the probe has cooled from the hot exhaust (heater limit 60 C).
-            if (!_probeDryAsked && phaseElapsed() >= RECHARGE_PROBE_DRY_AT_MS) {
-                _probeDryAsked = true;
-                probeDry(Probe::TO_ENGINE, PROBE_DRY_PULSES, "before a recharge sample");
+            // Burn-off before the next sample: only while the air at the probe is near its dew point (the schedule in
+            // probe_care.cpp dries it every PROBE_RECHARGE_HOT_INTERVAL_MS anyway). It starts early in a short wait so
+            // the 2 pulses and the recovery are over before the next pump pulse.
+            {
+                const uint32_t waitMs = stageWaitMs();
+                uint32_t dryAt = waitMs > RECHARGE_PROBE_DRY_LEAD_MS + 2000UL ? waitMs - RECHARGE_PROBE_DRY_LEAD_MS : 2000UL;
+                if (dryAt > RECHARGE_PROBE_DRY_AT_MS) dryAt = RECHARGE_PROBE_DRY_AT_MS;
+                if (!_probeDryAsked && phaseElapsed() >= dryAt) {
+                    _probeDryAsked = true;
+                    if (probeNearCondensation(Probe::TO_ENGINE, PROBE_RECHARGE_MARGIN_C)) {
+                        probeDry(Probe::TO_ENGINE, PROBE_DRY_PULSES, "before a recharge sample");
+                    }
+                }
             }
-            if (phaseElapsed() >= RECHARGE_PULSE_WAIT_MS) {
+            if (phaseElapsed() >= stageWaitMs()) {
                 setRechargePhase(RechargePhase::PULSE_ON);
             }
             break;
@@ -1499,6 +1537,75 @@ void StateMachine::stopRecharge(StopReason reason) {
              RECHARGE_COOLDOWN_ABOVE_AMBIENT_F, (unsigned long)(RECHARGE_COOLDOWN_MS / 3600000UL),
              (unsigned long)(RECHARGE_PURGE_MS / 60000UL));
     _stopMessage = _stopText;
+}
+
+/* Pump OFF time before the next pulse (2026-12-15): the stage table in config.h, one stage per hour counted from the end
+   of the heat soak; the last value holds. */
+uint32_t StateMachine::stageWaitMs() const {
+    static const uint32_t WAITS[] = RECHARGE_STAGE_WAITS_MS;
+    const size_t n = sizeof(WAITS) / sizeof(WAITS[0]);
+    if (_pulsingStartMs == 0) return WAITS[0];
+    size_t stage = (size_t)((millis() - _pulsingStartMs) / RECHARGE_STAGE_MS);
+    if (stage >= n) stage = n - 1;
+    return WAITS[stage];
+}
+
+/* Clean To-Engine readings (water in kPa, not RH: RH follows the probe's temperature) for the per-cycle record. Readings
+   while the probe is being dried or recovering are left out. The ring keeps the last few; a pulse keeps its highest. */
+void StateMachine::cycleTrack() {
+    if (_rechargePhase != RechargePhase::PULSE_WAIT && _rechargePhase != RechargePhase::PULSE_ON &&
+        _rechargePhase != RechargePhase::SOAK) {
+        return;
+    }
+    if (!toEngineSampleReady() || probeBusy(Probe::TO_ENGINE)) return;
+    if (sensors.toTimestamp == _cycleToStamp) return;
+    _cycleToStamp = sensors.toTimestamp;
+    const float kpa = vapourKpa(sensors.toEngineRH, sensors.toEngineTemp);
+    _cycleLast = kpa;
+    if (_rechargePhase == RechargePhase::PULSE_ON) {
+        if (isnan(_cyclePeak) || kpa > _cyclePeak) _cyclePeak = kpa;
+        return;
+    }
+    _cycleBase[_cycleBaseHead] = kpa;
+    _cycleBaseMs[_cycleBaseHead] = millis();
+    _cycleBaseHead = (uint8_t)((_cycleBaseHead + 1) % CYCLE_RING);
+    if (_cycleBaseCount < CYCLE_RING) _cycleBaseCount++;
+}
+
+/* One line per pulse (user, 2026-12-15): the pump-off baseline (median of the clean readings in the last 10 s before
+   the pulse), the highest and the last reading of the pulse, the same air as RH at the ambient temperature, the incoming
+   air and ambient water, the chamber temperature and the pump stage. Water is in kPa: the same air reads a different
+   RH at a different temperature. */
+void StateMachine::printCycleRecord(uint32_t pulseMs) {
+    float vals[CYCLE_RING];
+    uint8_t n = 0;
+    const uint32_t now = millis();
+    for (uint8_t i = 0; i < _cycleBaseCount; ++i) {
+        if (now - _cycleBaseMs[i] <= pulseMs + 10000UL) vals[n++] = _cycleBase[i];
+    }
+    float base = NAN;
+    if (n > 0) {
+        for (uint8_t i = 1; i < n; ++i) {  // insertion sort, n <= CYCLE_RING
+            const float v = vals[i];
+            int8_t j = (int8_t)i - 1;
+            while (j >= 0 && vals[j] > v) { vals[j + 1] = vals[j]; j--; }
+            vals[j + 1] = v;
+        }
+        base = vals[n / 2];
+    }
+    const float ambKpa = ambientReady() ? vapourKpa(sensors.ambientRH, sensors.ambientTemp) : NAN;
+    const float fromKpa = fromEngineReady() ? vapourKpa(sensors.fromEngineRH, sensors.fromEngineTemp) : NAN;
+    float rhAtAmbient = NAN;
+    if (ambientReady() && !isnan(_cyclePeak)) {
+        const float sat = vapourKpa(100.0f, sensors.ambientTemp);
+        if (sat > 0.0f) rhAtAmbient = _cyclePeak / sat * 100.0f;
+    }
+    _cycleNo++;
+    Serial.printf("Recharge cycle %lu: To base %.3f peak %.3f last %.3f kPa (%u readings) = %.0f%% RH at ambient | "
+                  "From %.3f Amb %.3f kPa | probe %.1f C | chamber %.1f F | off %lu s\n",
+                  (unsigned long)_cycleNo, base, _cyclePeak, _cycleLast, (unsigned)n, rhAtAmbient, fromKpa, ambKpa,
+                  sensors.toEngineTemp, celsiusToFahrenheit(sensors.chamberTemp), (unsigned long)(stageWaitMs() / 1000UL));
+    _cyclePeak = NAN;
 }
 
 /* The hot phase ends now: cool down, line purge, safety samples (Stop, remote Stop, Admin force). */
@@ -2083,13 +2190,17 @@ const char* StateMachine::statusText() const {
                     }
                     return buf;
                 case RechargePhase::PULSE_WAIT:
-                    formatDuration(remain, sizeof(remain), phaseRemaining(RECHARGE_PULSE_WAIT_MS));
+                    formatDuration(remain, sizeof(remain), phaseRemaining(stageWaitMs()));
                     if (_lastRatioValid && ambientReady()) {
                         snprintf(buf, sizeof(buf), "Pulse wait %s, water ratio %.2f", remain, _lastRatio);
                     } else {
                         snprintf(buf, sizeof(buf), "Pulse wait %s, %u/%u dry",
                                  remain, _rechargeGoodCycles, RECHARGE_GOOD_CYCLES);
                     }
+                    return buf;
+                case RechargePhase::SOAK:
+                    formatDuration(remain, sizeof(remain), phaseRemaining(RECHARGE_SOAK_MS));
+                    snprintf(buf, sizeof(buf), "Heat soak %s", remain);
                     return buf;
                 case RechargePhase::COOLDOWN:
                     formatDuration(remain, sizeof(remain), phaseRemaining(RECHARGE_COOLDOWN_MS));

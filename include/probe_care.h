@@ -34,6 +34,13 @@ enum class Probe : uint8_t { TO_ENGINE = HEAT_PROBE_TO, FROM_ENGINE = HEAT_PROBE
 
 void probeCareBegin();
 
+/* What a Recharge is doing, for the drying schedule (user, 2026-12-15). */
+enum class ProbeStage : uint8_t { NONE, RECHARGE_HOT, RECHARGE_COOL };
+void probeCareSetStage(ProbeStage stage);
+
+/* The air at this probe is within marginC of its dew point (true when there is no reading). */
+bool probeNearCondensation(Probe probe, float marginC);
+
 /* Call every loop after sensorsUpdate(): resends unacknowledged requests,
    runs R2 and R3, and updates the display values. */
 void probeCareUpdate(SystemMode mode);

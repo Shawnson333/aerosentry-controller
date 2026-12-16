@@ -347,7 +347,7 @@ static void testNormalRecharge() {
     EXPECT(logHas("Line purge before the safety samples"), "no line purge before the safety samples");
     EXPECT(logCount("purge pulse") >= 3, "only %u purge segments judged", (unsigned)logCount("purge pulse"));
     EXPECT(logHas("Vent purge done - safety samples"), "purge end not logged");
-    EXPECT(logHas("Cool down safety check passed - sealing"), "no seal after the safety check");
+    EXPECT(logHas("Safety check passed - sealing"), "no seal after the safety check");
     EXPECT(!hostBeadsWet, "a passed recharge left the desiccant lock set");
     std::string m = takeMessage();
     EXPECT(m.find("Code S16") != std::string::npos, "message lacks Code S16: %s", m.c_str());
@@ -798,6 +798,53 @@ static void testStopDuringRechargeCoolsFirst() {
 static void wetAfterCoolModel(Plant& q) {
     dryingModel(q);
     if (q.hotSince != 0 && q.chamberF < 130.0f) q.toRH = 60.0f;  // still wet at the checks
+}
+
+/* First pulse, 15 min heat soak with the pump off, then pulses whose OFF time steps down each hour:
+   10 s ON + 60/50/40/30 s OFF = a period of 70/60/50/40 s, and 40 s from hour 4 on. */
+static void testSoakAndPumpStages() {
+    reset("Recharge: first vent-check pulse, 15 min heat soak pump off, then the pump stages 70/60/50/40 s");
+    Plant p; p.model = dryingModel;
+    EXPECT(startRecharge(p), "recharge start refused");
+    std::vector<uint32_t> edges;
+    bool wasOn = false;
+    const uint32_t begin = hostNowMs;
+    runUntil(p, [&] {
+        const bool on = pumpRelay();
+        if (on && !wasOn) edges.push_back(hostNowMs - begin);
+        wasOn = on;
+        return hostNowMs - begin > 6UL * 3600000UL;
+    }, 7UL * 3600000UL);
+    EXPECT(edges.size() > 100, "only %u pump pulses in 6 h", (unsigned)edges.size());
+    if (edges.size() < 100) return;
+    EXPECT(logHas("Heat soak 15 min, pump off"), "the heat soak did not start");
+    EXPECT(edges[1] - edges[0] >= RECHARGE_SOAK_MS, "the second pulse came %lu ms after the first, inside the soak",
+           (unsigned long)(edges[1] - edges[0]));
+    EXPECT(edges[1] - edges[0] < RECHARGE_SOAK_MS + 120000UL, "the soak ran long: %lu ms", (unsigned long)(edges[1] - edges[0]));
+    // Median period of the pulses in one window after the soak ended.
+    auto periodAt = [&](double hours) {
+        const uint32_t from = edges[1] + (uint32_t)(hours * 3600000.0);
+        std::vector<uint32_t> gaps;
+        for (size_t i = 1; i < edges.size(); ++i) {
+            if (edges[i - 1] >= from && edges[i] < from + 1200000UL) gaps.push_back(edges[i] - edges[i - 1]);
+        }
+        if (gaps.empty()) return (uint32_t)0;
+        for (size_t a = 1; a < gaps.size(); ++a) {  // insertion sort
+            const uint32_t v = gaps[a];
+            size_t b = a;
+            while (b > 0 && gaps[b - 1] > v) { gaps[b] = gaps[b - 1]; --b; }
+            gaps[b] = v;
+        }
+        return gaps[gaps.size() / 2];
+    };
+    const uint32_t stage1 = periodAt(0.2), stage2 = periodAt(1.2), stage3 = periodAt(2.2), stage4 = periodAt(3.2), stage5 = periodAt(4.2);
+    EXPECT(stage1 >= 69000 && stage1 <= 74000, "hour 1 period %lu ms", (unsigned long)stage1);
+    EXPECT(stage2 >= 59000 && stage2 <= 64000, "hour 2 period %lu ms", (unsigned long)stage2);
+    EXPECT(stage3 >= 49000 && stage3 <= 54000, "hour 3 period %lu ms", (unsigned long)stage3);
+    EXPECT(stage4 >= 39000 && stage4 <= 44000, "hour 4 period %lu ms", (unsigned long)stage4);
+    EXPECT(stage5 >= 39000 && stage5 <= 44000, "hour 5 period %lu ms (the last stage holds)", (unsigned long)stage5);
+    EXPECT(logHas("Recharge cycle 1:") && logHas("kPa") , "no per-cycle record");
+    EXPECT(!logHas("NO FLOW") && !logHas("BLOCKED"), "a pulse failed the vent check");
 }
 
 static void testStopThenWetSamplesLockStays() {
@@ -1922,6 +1969,7 @@ int main(int argc, char** argv) {
     testStopDuringRechargeCoolsFirst();
     testRemoteStopDuringRecharge();
     testDesiccantLock();
+    testSoakAndPumpStages();
     testStopThenWetSamplesLockStays();
     testStopDuringPurgeEndsAtOnce();
     testAdminForceCooldown();

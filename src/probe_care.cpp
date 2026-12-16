@@ -93,9 +93,16 @@ bool sendRequest(ProbeCare& c) {
 #endif
 }
 
+ProbeStage rechargeStage = ProbeStage::NONE;
+
 /* R2 / R3: how often this probe should be dried right now (0 = not needed). */
 uint32_t maintenanceInterval(ProbeCare& c, uint32_t now, uint8_t& pulses) {
     pulses = PROBE_DRY_PULSES;
+    if (rechargeStage == ProbeStage::RECHARGE_COOL) {
+        pulses = PROBE_DRY_PULSES_LONG;
+        return PROBE_RECHARGE_COOL_INTERVAL_MS;
+    }
+    if (rechargeStage == ProbeStage::RECHARGE_HOT) return PROBE_RECHARGE_HOT_INTERVAL_MS;
     if (c.postRechargeUntilMs != 0 && (int32_t)(c.postRechargeUntilMs - now) > 0) {
         pulses = PROBE_DRY_PULSES_LONG;
         return PROBE_POST_RECHARGE_INTERVAL_MS;
@@ -168,6 +175,13 @@ bool probeDry(Probe probe, uint8_t pulses, const char* reason) {
     return true;
 }
 
+void probeCareSetStage(ProbeStage stage) { rechargeStage = stage; }
+
+bool probeNearCondensation(Probe probe, float marginC) {
+    if (!readyOf(probe)) return true;
+    return tempOf(probe) - dewPointC(tempOf(probe), rhOf(probe)) < marginC;
+}
+
 bool probeBusy(Probe probe) {
     const ProbeCare& c = careFor(probe);
     if (c.pendingSeq != 0) return true;
@@ -226,6 +240,7 @@ void probeCareUpdate(SystemMode mode) {
             driedAgeMs(c.probe) >= interval && now - c.lastRequestMs >= interval) {
             probeDry(c.probe, pulses, c.postRechargeUntilMs != 0 && (int32_t)(c.postRechargeUntilMs - now) > 0
                                           ? "post-recharge series"
+                                          : rechargeStage != ProbeStage::NONE ? "recharge schedule"
                                           : (c.wetUntilMs != 0 && (int32_t)(c.wetUntilMs - now) > 0
                                                  ? "wet history" : "condensation zone"));
         }
