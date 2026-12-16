@@ -4,6 +4,15 @@ Current state only. Rules live in `.github/copilot-instructions.md` and `.github
 Branch `v1-beta` (main is older; not touched). Everything pushed 2026-12-11 (user's go). Read this, then the 2026-12-09 and 2026-12-10 entries at the end of `docs/PROJECT_NOTES.md`,
 `docs/RS485_PANEL_LINK.md`, and the 2026-12-04 / 2026-12-10 sections of `docs/HARDWARE_MIGRATION_NOTES.md`.
 
+## Built 2026-12-15, NOT flashed (PROJECT_NOTES 2026-12-15 has the details)
+Graceful Stop/force cool down with lock cleared on a pass, 25% gate at ambient temperature, cool down to ambient + 30 F (3 h cap), 245 F target and
+260 F soft trip, 15 min heat soak, pump stages 60/50/40/30 s OFF, probe burn-off schedule, one `Recharge cycle` line per pulse, recovery reset with
+resume (E03), Admin "Force cool down" button. Flash BOTH boards (controller env controller-8di8ro on COM11, panel env panel-43 on COM4), backups first (COM11 current
+image is already in Documents\AeroSentry firmware backups\2026-12-14-before-bus-clear; the fixed-time build running now is NOT backed up separately).
+Before trusting it: bench the reset path (unplug the mux board SDA for 20 s during a Purge), watch the first Recharge heat-up peak (target 245, trip 260), and check the Admin button.
+Two runs of the old build (captures/recharge-fixed16h-20261213.txt, recharge-busclear-20261214.txt, recharge-run4-20261215.txt) show the sensor bus was lost for good at the heater relay's switching (S08 twice).
+Snubbers for the heater relay arrive 12/15; second-thermistor and other to-dos are further down.
+
 ## Now: 8DI-8RO changeover, RS485 panel link
 - User decisions (2026-12-10): the 4.3 stays as the screen, over RS485 (no headless control: sensors may be checked
   over serial, but no control until the display is in). A lost panel is event E01, not a stop. The panel's 12 V runs

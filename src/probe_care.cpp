@@ -210,7 +210,7 @@ void probeCareRechargeEnded() {
 }
 
 void probeCareUpdate(SystemMode mode) {
-    (void)mode;
+    if (mode != SystemMode::RECHARGE) rechargeStage = ProbeStage::NONE;  // the Recharge schedule ends with the Recharge
     const uint32_t now = millis();
     for (ProbeCare& c : care) {
         // Acknowledged, or give up after a few tries (the node may be off).

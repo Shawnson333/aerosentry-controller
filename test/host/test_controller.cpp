@@ -20,6 +20,8 @@
 #include <esp_now.h>
 #include <functional>
 #include <vector>
+#include <map>
+#include <string>
 #include "config.h"
 #include "sensors.h"
 #include "relay.h"
@@ -262,7 +264,17 @@ static bool runUntil(Plant& p, const std::function<bool()>& done, uint32_t maxMs
     return false;
 }
 
-static bool logHas(const char* text) { return Serial.log.find(text) != std::string::npos; }
+/* A scenario that polls logHas() every step over a 16 h simulated run would rescan tens of MB each time. Remember how far
+   each needle was searched; reset() clears the memory when it clears the log. */
+static std::map<std::string, size_t> logScanned;
+static bool logHas(const char* text) {
+    size_t& scanned = logScanned[text];
+    if (scanned > Serial.log.size()) scanned = 0;
+    const size_t back = strlen(text);
+    if (Serial.log.find(text, scanned > back ? scanned - back : 0) != std::string::npos) return true;
+    scanned = Serial.log.size();
+    return false;
+}
 static size_t logCount(const char* text) {
     size_t n = 0, pos = 0;
     while ((pos = Serial.log.find(text, pos)) != std::string::npos) { n++; pos++; }
@@ -300,6 +312,7 @@ static void reset(const char* name, uint32_t startMs = 1000) {
     invariantReported = false;
     hostNowMs = startMs;
     Serial.log.clear();
+    logScanned.clear();
     stateMachine = StateMachine();
     hostHeatRequests.clear();
     hostBeadsWet = false;
@@ -1168,7 +1181,7 @@ static void testPanelClientLinkLoss() {
     EXPECT(hostClient.linkUp(), "link did not come back");
     runFor(p, 2000);
     const char* m = hostClient.takeStopMessage();
-    EXPECT(m != nullptr && strstr(m, "Stopping the Recharge") != nullptr, "no cool-down message on the panel");
+    EXPECT(m != nullptr && strstr(m, "Ending the Recharge") != nullptr, "no cool-down message on the panel");
     runFor(p, 2000);
     EXPECT(hostClient.takeStopMessage() == nullptr, "the message was shown twice");
 }
@@ -1292,7 +1305,7 @@ static void testPanelLinkEventsAndLoss() {
     const PanelFrame* ev = frameOfType(rep, PANEL_EVENT);
     PanelEventMsg e = {};
     if (ev != nullptr) memcpy(&e, ev->payload, sizeof(e));
-    EXPECT(ev != nullptr && e.eventId != 0 && strstr(e.text, "Stopping the Recharge") != nullptr,
+    EXPECT(ev != nullptr && e.eventId != 0 && strstr(e.text, "Ending the Recharge") != nullptr,
            "no cool-down message sent to the panel");
     EXPECT(frameOfType(poll(0), PANEL_EVENT) != nullptr, "an unseen message was not sent again");
     EXPECT(frameOfType(poll(e.eventId), PANEL_EVENT) == nullptr, "a seen message was sent again");
