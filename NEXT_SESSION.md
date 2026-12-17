@@ -1,58 +1,47 @@
-# Where we left off (2026-12-16)
+# Where we left off (2026-12-17)
 
 Current state only. Rules live in `.github/copilot-instructions.md` and `.github/instructions/`; history and numbers in `docs/PROJECT_NOTES.md`
-(read the 2026-12-13 to 2026-12-15 entries at the end, nothing older unless needed). Branch `v1-beta` (main is older; not touched).
+(read the entries dated 2026-12-16 at the end, nothing older unless needed). Branch `v1-beta` (main is older; not touched). Everything below is committed and pushed.
 
-## State: Recharge rework flashed and the graceful end proven on hardware
-- Both boards run commit 59e3dd9 (controller env `controller-8di8ro`, COM11, USB serial E8:F6:0A:D7:15:A4; panel env `panel-43`, COM4, 94:A9:90:DF:BB:54; link version 2).
-  Backups before this flash: Documents\AeroSentry firmware backups\2026-12-15-before-recharge-rework (controller 4 MB, panel 8 MB, RESTORE.txt, hashes).
-- **What the build does** (details in PROJECT_NOTES 2026-12-15): the hot phase always runs the full 16 h (`RECHARGE_MAX_MS`; the ratio rules only log,
-  `RECHARGE_EARLY_END 0`). Target 245 F (on at 240), soft trip 260 F, fuse 266 F. At temperature: one 10 s vent-check pulse, 15 min heat soak (pump off), then
-  10 s pulses with OFF 60/50/40/30 s, one stage per hour, 30 s holds. A Stop (screen or remote) or Admin "Force cool down" ends gracefully: cool down to ambient + 30 F
-  (3 h cap; 120 F with no ambient reading and in every fault cool down), 15 min line purge, then 2 safety samples at 25% judged as RH at the ambient temperature;
-  a pass clears the desiccant lock (S16, or S01/S02 for a Stop), a fail is S15 and the lock stays. Faults stay cool-down-only. Probe burn-off: every 5 min hot,
-  every cycle while within 15 C of the dew point, every 2 min in cool down/purge/checks. One `Recharge cycle` log line per pulse (kPa). Recovery reset (E03):
-  sensors lost 15 s on the 8DI-8RO means save the cycle, restart, resume (max 2 per cycle; a resumed hot Recharge gets no heat until a vent-check pulse is OK).
-- **Proven on hardware 2026-12-15/16** (captures/recharge-snubbers-20261215.txt): Force cool down about 5 min into a Recharge: peak 249.6 F at the 245 target, cool down 107 min to
-  94 F (ambient + 30), 15 min purge, samples 10.0% and 9.1% at ambient, S16, lock cleared, 91 cool-down pulses all OK. The system then read bone dry at idle (To-Engine 5.3% at 13 C).
-  **Not yet seen on hardware:** the soak and the stage table over hours, the recovery reset/resume (bench it: unplug the mux board SDA 20 s in a Purge), the panel button layout (user used it; no complaint), a full 16 h run on this build.
-- **Snubbers** were installed on the heater relay 2026-12-15. The next long Recharge is the comparison: before them the sensor bus produced 7-12 dropouts and 15-70 `Wire.cpp` errors an hour,
-  about 60% right after a heater relay switch; the bus was lost for good twice (S08 at 3.8 h and 13.9 h hot). Compare dropouts/Wire errors per hour and count mux losses.
+## State: all three boards flashed with this session's work (tags flash-controller-2026-12-16, flash-panel-2026-12-17, flash-heltec-bridge-2026-12-16)
+- **Controller** (env `controller-8di8ro`, COM11, USB serial E8:F6:0A:D7:15:A4), **panel** (env `panel-43`, COM4, 94:A9:90:DF:BB:54), **Heltec bridge** (`nodes/heltec-radio`, COM6, 10:BD:A3:5A:7C:94; the board on COM10, F8:5B:..., is a different Heltec). Link version 3.
+- **Rules of the session:** never flash, upload or start a test unless told. No firmware backups any more: before each flash commit, push and tag (`flash-<board>-<date>`). Flashing the panel needs the controller's AC off and its USB unplugged (RO6 otherwise resets the panel). Capture with `tools/capture_serial_stamped.py` as a hidden Start-Process, read only when told. Keep chat short (user asked to condense).
+- **Built and flashed, NOT yet tested on hardware** (details in PROJECT_NOTES 2026-12-16):
+  - Purge 1 h maximum (S25).
+  - **Engine Heat**: RO7 drives a dumb heater, modes "On and hold" 1-24 h and "Below temperature" 32-55 F (on below, off at +2 F, 1-10 days or until stopped), independent of the cycles, sensor loss 2 min restart / 5 min S26, resumes from NVS, Recharge blocked while on (one 15 A circuit). Panel page, remote on/off (REMOTE_ENGINE_HEAT_ON/OFF, on uses the settings saved at the unit), web page buttons. Needs a bench test (RO7 clicks, the heater on the circuit, ambient reading in the enclosure).
+  - Recharge cycle log line now ends with `dKpa peak/base` (outlet minus ambient) and `From air N F` (the arriving pre-heated air). Logging only.
+  - **SD logger** on the controller TF slot: serial tee, `/idle`, `/runs`, `/data` (readings CSV), `/events.csv`, events E04 no usable card / E05 write failed / E06 full. A 256 GB card is in but unformatted: the mount fails after the card answered (`mount_to_vfs failed`), so the pins 45/47/48 in SD-MMC 1-bit mode are very likely right. **Needs a FAT32 card (smaller, 8-32 GB) to test.** The framework's `Wire.cpp` errors may bypass the log capture (unverified).
+  - Main screen redone: 2x2 grid (Purge, Dryer / Recharge, Engine Heat), From Engine top left and To Engine top right with the percent centred under the name, no diag or idle sensor-status line; Admin diag toggle removed. User confirmed the layout looks good.
+- **Remote link:** the first Heltec plugged in was the wrong one. The controller hears the bridge (beacons) and the bridge prints STATUS lines with the new keys. The phone page needs `tools/remote_bridge.py` running on the PC (it was started hidden tonight with `python -u tools/remote_bridge.py`; logs `captures/remote_bridge_out.txt`; restart it after a PC restart). Phone URL (Tailscale): http://100.110.107.102:8080/ . The command path (start/stop from the phone) is still untested.
 
-## Built 2026-12-16, NOT flashed (see PROJECT_NOTES 2026-12-16)
-- Purge 1 h maximum (S25) is flashed on the controller only. **Engine Heat** (RO7, S26, link version 3, new main-screen row of four buttons and Engine Heat page, remote on/off, Heltec bridge firmware and web page) is built and host-tested but NOT flashed:
-  flash controller, panel (controller AC off, its USB unplugged) and the Heltec together (no backups since 2026-12-16: commit, push and tag each flash). The old firmware on the Heltec would make the new bridge script drop every STATUS line.
-- Remote link still not diagnosed (code read, nothing found): capture the controller and the bridge with the Heltec plugged in.
-- Engine Heat to-do on hardware: the heater on RO7 with the 15 A circuit, ambient reading in the enclosure, panel page layout.
-
-- SD logger built (controller TF slot, per-run and per-day files, PROJECT_NOTES 2026-12-16), NOT flashed, no card yet: pins 45/47/48 in SD-MMC 1-bit mode are unverified; flash the controller with a card in and check the E04/E05 lines.
+## Next test (user) and plan
+- Pre-heat wrap: the user is adding 3-4 turns of soft aluminum tube under the blanket and about 8 in of unheated silicone to the inlet end cap (the From-Engine probe sits 1.5 in in front of the inlet, in line: it reads the arriving air). Then a full 16 h Recharge (needs the chamber saturated again) as the snubber and wrap comparison. Report: peak chamber vs the 245 F target and 260 F trip, soak and stage table, dropouts / `Wire.cpp` errors / mux losses per hour (old: 7-12 dropouts and 15-70 Wire errors an hour, bus lost for good twice before the snubbers), water ratio and dKpa hourly (x2 is about the floor, x3 the user's reference), From air temperature, end of the hot phase, cool down, purge, the two safety samples, then what is unverified. S09 at the first pulse would mean the wrap restricts the flow too much.
+- **Step B (not built, waits for the wrap data):** editable on/off pump stage list (start about 60 s on, 15 s off), vent check judged 10 s into a pulse then every 10 s (same S09/S20 limits), pause gives the pump-off reference, burn-off on its schedule in the airflow, host scenarios. Step C (faster cool down) undecided. Hot phase stays time-only. Pump and valves are rated 100% duty (do not raise it again).
+- Then: bench the recovery reset (unplug the mux board SDA for 20 s in a Purge); Engine Heat bench; SD card test; remote command test.
 
 ## Findings to carry (PROJECT_NOTES has the numbers)
-- 13 h hot on the old build: water ratio against ambient 3.1 peak, about 2.0 flat from hour 8; exhaust dew point 17 C to 13 C. User: about 2x is probably as good as this setup gets;
-  **3x is the value to keep in mind for a future ratio rule** (Idea 2 not built). From probe reads about 1.4x ambient (chamber moisture diffusing into the end caps); ambient is the reference.
-- Desiccant is about 2 lb (3 in x 10.5-11 in), orange indicating silica gel (COA: 8% at 20% RH, 13% at 35%, 21% at 50%). Working capacity of about 95 g; a partial recharge is useful.
-  Airflow (14% duty, about 46 L/h average) is the likely limit of the drying speed; ideas in PROJECT_NOTES (weigh the chamber, measure pump flow, higher duty, counter-current, a second pump).
-- The cold exhaust reads dry whether the beads are partly or fully recharged, so a dry reading means the system delivers dry air now, not how long it lasts. Log the dryer's run time to saturation as a capacity measure.
-- Valves run too hot to hold (continuous coil duty, rating unchecked). Heating mat rated about 200 C.
-- Reading or flashing COM4 while the controller runs makes RO6 cut the panel's 12 V (E01/E02) and corrupts the read: switch off the controller's AC and unplug its USB first.
+- 13 h hot on the old build: water ratio against ambient 3.1 peak, about 2.0 flat from hour 8; exhaust dew point 17 C to 13 C. User: about 2x is probably as good as this setup gets; **3x is the value to keep in mind for a future ratio rule** (not built).
+- Desiccant about 2 lb, orange indicating silica gel (COA: 8% at 20% RH, 13% at 35%, 21% at 50%): working capacity about 95 g, saturation about 150 g. Airflow (14% duty) is the likely limit of the drying speed.
+- The cold exhaust reads dry whether the beads are partly or fully recharged. The proposed "+3.5 kPa = 10-12% cooled RH" table and "3.5-5 h" are unsupported: build the cooled-RH table from data (Force cool down at different dKpa values) and weigh the chamber before and after a run.
+- Force cool down proven on hardware 2026-12-15/16 (peak 249.6 F at the 245 target, S16, samples 10.0% and 9.1% at ambient).
 
 ## Open items / to-do (remind the user when reviewing outstanding items)
-- Second chamber thermistor under the mat (spare ADS1115 channel; log-only first; a bench center-of-bed probe for data).
-- Side-by-side From vs ambient probe check after a cool down (SHT40 offset or real moisture).
-- Decide the one-clean-measurement-an-hour idea; pump options (flow measurement, higher duty, second pump); valve coil rating; zero-cross SSR if the snubbers are not enough; heater gating during sensor reads (option 3, held back).
+- Second chamber thermistor under the mat (spare ADS1115 channel; log-only first).
+- Side-by-side From vs ambient probe check after a cool down.
+- Pump flow measurement through the finished wrap and bed; zero-cross SSR if the snubbers are not enough; heater gating during sensor reads (option 3, held back).
 - Lock plan B ("lock means beads known bad", never set by starting a Recharge) was not built.
-- Web app / ESP-NOW bridge does not appear to work with this controller (not investigated); bridge Heltec 10:BD:A3:5A:7C:94 may be unplugged.
-- Blocked-tube test (finger over the vent) still to do; vent thresholds untouched (min step 50, blocked 4500, 0.1 Pa). GPIO 21 may be the TF card CS.
-- The `Admin: Force cool down pressed` line prints twice (panel_direct and the state machine): cosmetic.
+- Blocked-tube test (finger over the vent) still to do; vent thresholds untouched (min step 50, blocked 4500, 0.1 Pa); they must be recalibrated for continuous flow and the longer tube.
+- SD logger extras not done: Admin card status, a graphing tool for `/data`, rotating `/events.csv`.
+- The `Admin: Force cool down pressed` line prints twice: cosmetic.
 
 ## Boards and wiring (as built)
-- 8DI-8RO relay map: RO1 pump, RO2 heater, RO3 fan, RO4 To-Engine valve, RO5 From-Engine valve, RO6 panel power (NC, reset after 30 s link loss), RO7 AUX engine heater, RO8 AUX accessory. E-stop kills all power in hardware.
-- Sensor bus SDA GPIO 1, SCL GPIO 2, mux RESET GPIO 21 (3.3 V for the mux board and sensors comes from the header, not switchable). Mux TCA9548A 0x70: ch0 To-Engine SHT40, ch1 From-Engine, ch2 ambient,
+- 8DI-8RO relay map: RO1 pump, RO2 heater, RO3 fan, RO4 To-Engine valve, RO5 From-Engine valve, RO6 panel power (NC, reset after 30 s link loss), RO7 Engine Heat (the Typhoon 600 W heater), RO8 AUX accessory. E-stop kills all power in hardware. Snubbers are on the heater relay.
+- Sensor bus SDA GPIO 1, SCL GPIO 2, mux RESET GPIO 21 (the TF slot is on GPIO 45/47/48, CS not connected: no conflict). Mux TCA9548A 0x70: ch0 To-Engine SHT40, ch1 From-Engine, ch2 ambient,
   ch3 SEN0343 pressure, ch4 ADS1115 (0x48, chamber NTC on the outside of the mat). RS485: 8DI-8RO A+/B- to the 4.3's A/B; terminations off.
-- Backups of older images (2026-12-03 .. 2026-12-14) are in Documents\AeroSentry firmware backups. Always flash both boards together after backing both up.
-- Host checks: `& $py tools/host_test.py` (full 4.3 sim, about 40 s), `--board 8di8ro` (107 checks), `--only <title>`; builds `pio run -e controller-8di8ro -e waveshare-esp32-s3-touch-lcd-43 -e panel-43`.
+- Host checks: `& $py tools/host_test.py` (full 4.3 sim, about 40 s, 1007 checks), `--board 8di8ro` (187 checks), `--only <title>`, `tools/test_tools.py`; builds `pio run -e controller-8di8ro -e waveshare-esp32-s3-touch-lcd-43 -e panel-43` and `-d nodes/heltec-radio`.
+- Shell note for tools: backslashes through bash heredocs get collapsed; write C++ or Python with escapes via files, not heredocs.
 
 ## Picking up on another computer
 `git clone https://github.com/Shawnson333/aerosentry-controller.git`, `git checkout v1-beta`, install PlatformIO.
 Host sim needs `pio pkg install -g --tool "platformio/toolchain-gccmingw32"`. Serial captures live in `captures/` (every
-`captures/*.txt` is git-ignored, copy one in on purpose); firmware backups live in Documents, not in git.
+`captures/*.txt` is git-ignored, copy one in on purpose). Old firmware backups (up to 2026-12-16) are in Documents\AeroSentry firmware backups, not in git; newer flashes are tags in git.
