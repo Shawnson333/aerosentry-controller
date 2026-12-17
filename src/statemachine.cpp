@@ -908,17 +908,37 @@ void StateMachine::updateRecharge(bool sensorsOk) {
             // The pulse is judged against the pump-off pressure just before it. No
             // steady reference, no pulse: the pump stays off (fails closed after 2 min).
             if (!_ventRefFrozen && !beginVentPulse()) break;
+            if (!_runStarted) {
+                _runStarted = true;
+                _nextVentCheckMs = RECHARGE_RUN_CHECK_MS;
+                _runCount = 0;
+                _runHead = 0;
+                // The probe is burned off in every pause and still recovering at the start of a run, so the start value
+                // is the last clean reading from before it (the end of the previous run).
+                _runStartExitValid = _lastCleanExitValid;
+                _runStartExitC = _lastCleanExitC;
+            }
             _pumpOn = true;
             trackVentPulse();  // every reading of this pulse, judged on their median
-            // Pump on time: 10 s for the first hour after the chamber first reaches
-            // target (heat-up time does not count). After that hour,
-            // RECHARGE_LONG_PULSE_ON_MS (also 10 s since 2026-11-23). Off time stays 1 minute.
-            const bool soaked = _chamberReachedTarget &&
-                                (millis() - _chamberReachedMs) >= RECHARGE_LONG_PULSE_AFTER_MS;
-            const uint32_t pulseMs = (_pulseCount == 0)
-                                         ? RECHARGE_FIRST_PULSE_MS
-                                         : (soaked ? RECHARGE_LONG_PULSE_ON_MS
-                                                   : RECHARGE_PULSE_ON_MS);
+            // Run length: 10 s for the first (vent-check) pulse, then the stage's run time (RECHARGE_STAGES).
+            uint32_t pulseMs = (_pulseCount == 0) ? RECHARGE_FIRST_PULSE_MS : runPlan().onMs;
+            const uint32_t runElapsed = phaseElapsed();
+            if (runElapsed < pulseMs) {
+                // Long runs: the vent check is judged 10 s in and every 10 s after, so a blocked line or a lost
+                // flow stops the cycle within about 10 s, not at the end of the run.
+                if (!ventRunCheck(runElapsed, "recharge run")) return;  // Stopped with VALVE_SUSPECT or VENT_BLOCKED.
+                // Cold-front guard: the exit air fell far below its start value, the bed is being cooled. End the
+                // run here (a pause lets the mat catch up). Not a stop.
+                if (_pulseCount > 0 && runElapsed >= 5000UL && _runStartExitValid && toEngineReady() &&
+                    !probeBusy(Probe::TO_ENGINE) &&
+                    (_runStartExitC - sensors.toEngineTemp) > RECHARGE_COLD_FRONT_C) {
+                    _coldFronts++;
+                    Serial.printf("Cold front: exit air %.1f C, %.1f C below the start of the run - run ended early after %lu s (%u so far)\n",
+                                  sensors.toEngineTemp, _runStartExitC - sensors.toEngineTemp,
+                                  (unsigned long)(runElapsed / 1000UL), (unsigned)_coldFronts);
+                    pulseMs = runElapsed;
+                }
+            }
             if (phaseElapsed() < pulseMs) break;
             _pumpOn = false;
             const VentResult vent = judgeVentPulse("recharge");
@@ -944,7 +964,7 @@ void StateMachine::updateRecharge(bool sensorsOk) {
                           toEngineSampleReady() ? sensors.toEngineRH : -1.0f,
                           _rechargeGoodCycles, RECHARGE_GOOD_CYCLES,
                           probeHeld ? " (probe still drying, not counted)"
-                                    : (probeDriedWithin(Probe::TO_ENGINE, PROBE_RECHARGE_HOT_INTERVAL_MS * 2)
+                                    : (probeDriedWithin(Probe::TO_ENGINE, 300000UL)
                                            ? " (dried probe)" : " (probe not dried)"));
             // End rule (2026-12-10): with a fresh ambient reading the water ratio decides;
             // without one, today's RECHARGE_TARGET_RH rule (the 4.3 has no ambient sensor).
@@ -978,22 +998,12 @@ void StateMachine::updateRecharge(bool sensorsOk) {
             break;
         case RechargePhase::PULSE_WAIT:
             _pumpOn = false;
-            // R1: dry the To-Engine probe during the wait so the next pulse-end
-            // sample reads the exhaust, not water left on the chip. The pump is off
-            // here, so the probe has cooled from the hot exhaust (heater limit 60 C).
-            // Burn-off before the next sample: only while the air at the probe is near its dew point (the schedule in
-            // probe_care.cpp dries it every PROBE_RECHARGE_HOT_INTERVAL_MS anyway). It starts early in a short wait so
-            // the 2 pulses and the recovery are over before the next pump pulse.
-            {
-                const uint32_t waitMs = stageWaitMs();
-                uint32_t dryAt = waitMs > RECHARGE_PROBE_DRY_LEAD_MS + 2000UL ? waitMs - RECHARGE_PROBE_DRY_LEAD_MS : 2000UL;
-                if (dryAt > RECHARGE_PROBE_DRY_AT_MS) dryAt = RECHARGE_PROBE_DRY_AT_MS;
-                if (!_probeDryAsked && phaseElapsed() >= dryAt) {
-                    _probeDryAsked = true;
-                    if (probeNearCondensation(Probe::TO_ENGINE, PROBE_RECHARGE_MARGIN_C)) {
-                        probeDry(Probe::TO_ENGINE, PROBE_DRY_PULSES, "before a recharge sample");
-                    }
-                }
+            // Burn-off in every pause (user, 2026-12-17): two SHT40 heater pulses early in the pause, with the pump off,
+            // keep droplets off the probe. The pause is long enough for the pulses; the recovery runs into the next
+            // run, whose last 20 s are the steady reading.
+            if (!_probeDryAsked && phaseElapsed() >= 1500UL) {
+                _probeDryAsked = true;
+                probeDry(Probe::TO_ENGINE, PROBE_DRY_PULSES, "between pump runs");
             }
             if (phaseElapsed() >= stageWaitMs()) {
                 setRechargePhase(RechargePhase::PULSE_ON);
@@ -1383,6 +1393,7 @@ void StateMachine::runCooldownPulse(uint32_t cooldownMs) {
     const bool inPulse = (cooldownMs % RECHARGE_COOLDOWN_INTERVAL_MS) < RECHARGE_COOLDOWN_PULSE_ON_MS;
     if (window != _cooldownWindow) {
         _cooldownWindow = window;
+        _nextVentCheckMs = RECHARGE_RUN_CHECK_MS;
         resetVentPulse();
         _cooldownPulseRun = inPulse && freezeVentReference();
         if (inPulse && !_cooldownPulseRun) {
@@ -1403,6 +1414,7 @@ void StateMachine::runCooldownPulse(uint32_t cooldownMs) {
     if (inPulse) {
         _pumpOn = true;
         trackVentPulse();
+        if (!ventRunCheck(cooldownMs % RECHARGE_COOLDOWN_INTERVAL_MS, "cool down run")) return;
         return;
     }
     _pumpOn = false;
@@ -1652,14 +1664,20 @@ bool StateMachine::resumeCycle(const ResumeRecord& r) {
 
 /* Pump OFF time before the next pulse (2026-12-15): the stage table in config.h, one stage per hour counted from the end
    of the heat soak; the last value holds. */
-uint32_t StateMachine::stageWaitMs() const {
-    static const uint32_t WAITS[] = RECHARGE_STAGE_WAITS_MS;
-    const size_t n = sizeof(WAITS) / sizeof(WAITS[0]);
-    if (_pulsingStartMs == 0) return WAITS[0];
-    size_t stage = (size_t)((millis() - _pulsingStartMs) / RECHARGE_STAGE_MS);
-    if (stage >= n) stage = n - 1;
-    return WAITS[stage];
+StateMachine::RunPlan StateMachine::runPlan() const {
+    struct StageDef { uint32_t onMs; uint32_t offMs; uint32_t durationMs; };
+    static const StageDef STAGES[] = RECHARGE_STAGES;
+    const size_t n = sizeof(STAGES) / sizeof(STAGES[0]);
+    if (_pulsingStartMs == 0) return RunPlan{STAGES[0].onMs, STAGES[0].offMs};
+    uint32_t t = millis() - _pulsingStartMs;
+    for (size_t i = 0; i + 1 < n; ++i) {
+        if (t < STAGES[i].durationMs) return RunPlan{STAGES[i].onMs, STAGES[i].offMs};
+        t -= STAGES[i].durationMs;
+    }
+    return RunPlan{STAGES[n - 1].onMs, STAGES[n - 1].offMs};
 }
+
+uint32_t StateMachine::stageWaitMs() const { return runPlan().offMs; }
 
 /* Clean To-Engine readings (water in kPa, not RH: RH follows the probe's temperature) for the per-cycle record. Readings
    while the probe is being dried or recovering are left out. The ring keeps the last few; a pulse keeps its highest. */
@@ -1671,10 +1689,16 @@ void StateMachine::cycleTrack() {
     if (!toEngineSampleReady() || probeBusy(Probe::TO_ENGINE)) return;
     if (sensors.toTimestamp == _cycleToStamp) return;
     _cycleToStamp = sensors.toTimestamp;
+    _lastCleanExitC = sensors.toEngineTemp;
+    _lastCleanExitValid = true;
     const float kpa = vapourKpa(sensors.toEngineRH, sensors.toEngineTemp);
     _cycleLast = kpa;
     if (_rechargePhase == RechargePhase::PULSE_ON) {
         if (isnan(_cyclePeak) || kpa > _cyclePeak) _cyclePeak = kpa;
+        _runVals[_runHead] = kpa;
+        _runMs[_runHead] = millis();
+        _runHead = (uint8_t)((_runHead + 1) % RUN_RING);
+        if (_runCount < RUN_RING) _runCount++;
         return;
     }
     _cycleBase[_cycleBaseHead] = kpa;
@@ -1713,15 +1737,42 @@ void StateMachine::printCycleRecord(uint32_t pulseMs) {
         const float sat = vapourKpa(100.0f, sensors.ambientTemp);
         if (sat > 0.0f) rhAtAmbient = _cyclePeak / sat * 100.0f;
     }
+    // Steady reading: the median of the clean readings of the last RECHARGE_PLATEAU_WINDOW_MS of the run.
+    float plateau = NAN;
+    {
+        float pv[RUN_RING];
+        uint8_t pn = 0;
+        for (uint8_t i = 0; i < _runCount; ++i) {
+            if (now - _runMs[i] <= RECHARGE_PLATEAU_WINDOW_MS) pv[pn++] = _runVals[i];
+        }
+        if (pn >= 3) {
+            for (uint8_t i = 1; i < pn; ++i) {
+                const float v = pv[i];
+                int8_t j = (int8_t)i - 1;
+                while (j >= 0 && pv[j] > v) { pv[j + 1] = pv[j]; j--; }
+                pv[j + 1] = v;
+            }
+            plateau = pv[pn / 2];
+        }
+    }
+    // Estimated water of this run (ESTIMATE): free flow x run time x the humidity ratio of the exhaust above the
+    // ambient's. Wet exhaust can condense in the line before the probe, so the real figure is higher.
+    float estGrams = NAN;
+    if (!isnan(plateau) && !isnan(ambKpa) && plateau > ambKpa) {
+        estGrams = RECHARGE_FLOW_LH * ((float)pulseMs / 3600000.0f) * 1.2f * 0.622f * (plateau - ambKpa) / (101.3f - plateau);
+    }
     _cycleNo++;
     Serial.printf("Recharge cycle %lu: To base %.3f peak %.3f last %.3f kPa (%u readings) = %.0f%% RH at ambient | "
                   "From %.3f Amb %.3f kPa | probe %.1f C | chamber %.1f F | off %lu s | "
-                  "dKpa peak %.3f base %.3f | From air %.1f F\n",
+                  "dKpa peak %.3f base %.3f | From air %.1f F | run %lu s plateau %.3f dKpa %.3f | exit C start %.1f end %.1f | est %.2f g | cold fronts %u\n",
                   (unsigned long)_cycleNo, base, _cyclePeak, _cycleLast, (unsigned)n, rhAtAmbient, fromKpa, ambKpa,
                   sensors.toEngineTemp, celsiusToFahrenheit(sensors.chamberTemp), (unsigned long)(stageWaitMs() / 1000UL),
                   _cyclePeak - ambKpa, base - ambKpa,
-                  fromEngineReady() ? celsiusToFahrenheit(sensors.fromEngineTemp) : NAN);
+                  fromEngineReady() ? celsiusToFahrenheit(sensors.fromEngineTemp) : NAN,
+                  (unsigned long)(pulseMs / 1000UL), plateau, plateau - ambKpa, _runStartExitC, _lastCleanExitC, estGrams,
+                  (unsigned)_coldFronts);
     _cyclePeak = NAN;
+    _runCount = 0;
 }
 
 /* The hot phase ends now: cool down, line purge, safety samples (Stop, remote Stop, Admin force). */
@@ -1929,6 +1980,23 @@ int32_t StateMachine::ventPulseMedian(uint16_t newest) const {
     return (int32_t)(((int64_t)values[n / 2 - 1] + values[n / 2]) / 2);
 }
 
+/* Mid-run vent check for the long pump runs (2026-12-17): judged RECHARGE_RUN_CHECK_MS into the run and every
+   RECHARGE_RUN_CHECK_MS after, on the median of the newest readings against the same pump-off reference, with the same
+   limits and stop codes as the end-of-pulse check. Needs RECHARGE_RUN_CHECK_MIN_SAMPLES readings first (a pressure
+   dropout is handled by the sensor-loss grace, as before). Returns false when a fault stopped the cycle. */
+bool StateMachine::ventRunCheck(uint32_t runElapsedMs, const char* label) {
+#if VENT_PRESSURE_CHECK_ENABLED
+    if (runElapsedMs < _nextVentCheckMs) return true;
+    if (_ventPulseSamples < RECHARGE_RUN_CHECK_MIN_SAMPLES || !_ventRefFrozen) return true;  // try again next loop
+    const VentResult result = judgeVentPulse(label, false);
+    _nextVentCheckMs += RECHARGE_RUN_CHECK_MS;
+    return result != VentResult::FAULT;
+#else
+    (void)runElapsedMs; (void)label;
+    return true;
+#endif
+}
+
 /* Vent pressure verification. The pump draws air through the chamber and the
    dump valve sends the regen exhaust out the vent line. With the valve open
    the vent line must show a pressure step against the pump-off reading taken
@@ -1945,7 +2013,7 @@ int32_t StateMachine::ventPulseMedian(uint16_t newest) const {
    pressure sample at all is NOT judged and does not count: the callers never
    start a pulse without fresh pressure, so this only happens when the reading
    drops out mid-pulse, and the sensor-loss grace handles that (fails closed). */
-StateMachine::VentResult StateMachine::judgeVentPulse(const char* label) {
+StateMachine::VentResult StateMachine::judgeVentPulse(const char* label, bool final) {
 #if VENT_PRESSURE_CHECK_ENABLED
     if (_ventPulseSamples == 0 || !_ventRefFrozen) {
         Serial.printf("Vent pressure: no samples in the %s pulse - not judged\n", label);
@@ -1958,18 +2026,21 @@ StateMachine::VentResult StateMachine::judgeVentPulse(const char* label) {
     const bool blocked = step >= VENT_PRESSURE_BLOCKED_STEP;
     const bool sawStep = step >= VENT_PRESSURE_MIN_STEP && !blocked;
     if (sawStep) {
-        if (_ventGoodPulses < 0xFFFF) _ventGoodPulses++;
+        if (final && _ventGoodPulses < 0xFFFF) _ventGoodPulses++;
     } else if (_ventBadPulses < 0xFFFF) {
         _ventBadPulses++;
     }
     _ventLastStep = step;
     _ventLastRef = _ventRef;
     _ventLastStepValid = true;
-    Serial.printf("Vent pressure raw %ld peak %ld step %ld %s good %u bad %u %s pulse (median of %u, peak step %ld)\n",
-                  (long)sensors.ventPressureRaw, (long)_ventPulsePeak, (long)step,
-                  sawStep ? "OK" : (blocked ? "BLOCKED" : "NO FLOW"), _ventGoodPulses, _ventBadPulses, label,
-                  counted, (long)peakStep);
-    resetVentPulse();
+    // A mid-run check (final false) keeps the run's samples and reference; it logs only its first look and any fault.
+    if (final || !sawStep || _nextVentCheckMs == RECHARGE_RUN_CHECK_MS) {
+        Serial.printf("Vent pressure raw %ld peak %ld step %ld %s good %u bad %u %s %s (median of %u, peak step %ld)\n",
+                      (long)sensors.ventPressureRaw, (long)_ventPulsePeak, (long)step,
+                      sawStep ? "OK" : (blocked ? "BLOCKED" : "NO FLOW"), _ventGoodPulses, _ventBadPulses, label,
+                      final ? "pulse" : "check", counted, (long)peakStep);
+    }
+    if (final) resetVentPulse();
     if (blocked) {
         Serial.printf("Vent pressure fault - pulse rose %ld, line blocked\n", (long)step);
         char detail[96];
@@ -2198,6 +2269,7 @@ void StateMachine::setRechargePhase(RechargePhase phase) {
     _rechargePhase = phase;
     _phaseStartTime = millis();
     _probeDryAsked = false;
+    _runStarted = false;
     if (phase == RechargePhase::COOLDOWN) {
         _cooldownWindow = UINT32_MAX;  // the first cool down pulse starts at once
         _cooldownPulseRun = false;

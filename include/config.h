@@ -197,7 +197,7 @@
    counted from the moment the chamber first reaches target. The -24h build env (checklist 8.6, test only)
    overrides it to 24 h from platformio.ini. */
 #ifndef RECHARGE_MAX_MS
-#define RECHARGE_MAX_MS         57600000UL
+#define RECHARGE_MAX_MS         28800000UL  // 8 h for the long-pump-run trials (user, 2026-12-17; was 16 h)
 #endif
 #define RECHARGE_HEATUP_MAX_MS  3600000UL  // Backstop: chamber must reach target within 1 hour of start, or stop (S14)
 /* Heater response check (user idea, 2026-11-24). While the heater is
@@ -238,7 +238,20 @@
    retune: more air later in the run, when most of the water is gone. */
 #define RECHARGE_SOAK_MS        900000UL   // 15 min heat soak at temperature, pump off
 #define RECHARGE_STAGE_MS       3600000UL  // each stage lasts one hour
-#define RECHARGE_STAGE_WAITS_MS {60000UL, 50000UL, 40000UL, 30000UL}  // pump OFF time per stage; the last holds
+#define RECHARGE_STAGE_WAITS_MS {60000UL, 50000UL, 40000UL, 30000UL}  // OLD 10 s pulse table, no longer used (kept for the record)
+/* Pump run / pause stages (user, 2026-12-17, long runs with the pre-heat wrap): after the soak the pump runs onMs, then
+   pauses offMs (the pause gives the vent check its pump-off reference and the SHT40 its burn-off), counted from the end
+   of the soak; durationMs is how long a stage lasts, the last stage holds. First 20 min 30 s on / 20 s off to prove the
+   vent check and watch the exit air, then 60 s on / 20 s off. */
+#define RECHARGE_STAGES {{30000UL, 20000UL, 1200000UL}, {60000UL, 20000UL, 0UL}}
+#define RECHARGE_RUN_CHECK_MS          10000UL  // a run's vent check is judged this far in, then every this long
+#define RECHARGE_RUN_CHECK_MIN_SAMPLES 8        // ...and only with at least this many pressure readings
+/* Cold-front guard: a run ends early (pump pause, logged, not a stop) when the To-Engine exit air falls more than this
+   below its value at the start of the run: the bed is being cooled faster than it is heated (2026-11: longer pulses
+   dropped the exit air about 11 C; the old 10 s pulses warmed it 1-3 C). */
+#define RECHARGE_COLD_FRONT_C          10.0f
+#define RECHARGE_PLATEAU_WINDOW_MS     20000UL  // the steady exhaust reading is the median of the last 20 s of a run
+#define RECHARGE_FLOW_LH               330.0f   // free flow of the pump (user: 300-360 L/h): only for the estimated grams per run
 #define RECHARGE_LONG_PULSE_ON_MS    10000UL   // Pump on time after the first hour. Same as the first hour for now (10 s). Longer pulses dropped the To-Engine exit air from about 150F to 130F, which means the beads were running cooler. Raise this to try longer pulses again.
 #define RECHARGE_LONG_PULSE_AFTER_MS 3600000UL // Long pulses start this long after the chamber first reaches target
 #define RECHARGE_RAMP_ON_MS     30000UL    // Heat-up ramp: heater on 30 s
@@ -248,8 +261,8 @@
    so the exit air is still wet at 120 F. Same rhythm as the Recharge pulses, 10 s ON, 60 s OFF, until the chamber
    reads RECHARGE_FAILED_FAN_TEMP_F. Kept separate from the RECHARGE_PULSE_* values on purpose: edit these two only.
    The interval is one whole period (ON + OFF). */
-#define RECHARGE_COOLDOWN_PULSE_ON_MS  10000UL  // Cool down pulse: 10 s ON
-#define RECHARGE_COOLDOWN_OFF_MS       60000UL  // Cool down pulse: 60 s OFF
+#define RECHARGE_COOLDOWN_PULSE_ON_MS  60000UL  // Cool down run: 60 s ON (2026-12-17; was 10 s: the wrap and more airflow)
+#define RECHARGE_COOLDOWN_OFF_MS       20000UL  // Cool down pause: 20 s OFF (was 60 s)
 #define RECHARGE_COOLDOWN_INTERVAL_MS  (RECHARGE_COOLDOWN_PULSE_ON_MS + RECHARGE_COOLDOWN_OFF_MS)
 #define SAFETY_PULSE_MS         10000UL    // Safety check pump run 10 sec
 #define SAFETY_SAMPLE_INTERVAL_MS 60000UL  // Safety check sample delay 1 min
@@ -355,7 +368,7 @@
    schedule on top of the rules above. Hot phase: every PROBE_RECHARGE_HOT_INTERVAL_MS, and before every sample while the air at the
    probe is within PROBE_RECHARGE_MARGIN_C of its dew point. Cool down, line purge and safety check: every
    PROBE_RECHARGE_COOL_INTERVAL_MS, so the probe is clean when the samples start. */
-#define PROBE_RECHARGE_HOT_INTERVAL_MS  300000UL   // 5 min
+#define PROBE_RECHARGE_HOT_INTERVAL_MS  86400000UL // hot phase: the state machine burns off the probe in every pump pause now (2026-12-17); this schedule is effectively off
 #define PROBE_RECHARGE_COOL_INTERVAL_MS 120000UL   // 2 min
 #define PROBE_RECHARGE_MARGIN_C         15.0f
 #define SAFETY_PREP_MAX_MS              240000UL   // R1: wait at most this long for the probe before a safety pulse

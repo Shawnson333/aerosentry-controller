@@ -653,14 +653,14 @@ static void testFailureDuringSafetyCheck() {
 }
 
 static void testMaxRunTime() {
-    reset("Hot readings never reach the target: 16 h limit, cool down, safety check passes, ends S16");
+    reset("Hot readings never reach the target: 8 h limit, cool down, safety check passes, ends S16");
     Plant p;
     p.model = [](Plant& q) { q.toRH = q.chamberF < 130.0f ? 10.0f : 50.0f; };
     EXPECT(startRecharge(p), "recharge start refused");
     EXPECT(runUntil(p, idle, 20UL * 3600000UL, 50), "never stopped");
     char latch[48];
     snprintf(latch, sizeof(latch), "Recharge %luh max at temperature", (unsigned long)(RECHARGE_MAX_MS / 3600000UL));
-    EXPECT(RECHARGE_MAX_MS == 16UL * 3600000UL, "RECHARGE_MAX_MS is not the user's 16 h");
+    EXPECT(RECHARGE_MAX_MS == 8UL * 3600000UL, "RECHARGE_MAX_MS is not the user's 8 h");
     EXPECT(logHas(latch), "no max-time latch");
     EXPECT(logHas("Stop: S16 RECHARGE_COMPLETE"), "a passed safety check after the time limit was not S16");
     EXPECT(!logHas("S17"), "S17 should no longer be produced");
@@ -829,7 +829,7 @@ static void wetAfterCoolModel(Plant& q) {
 /* First pulse, 15 min heat soak with the pump off, then pulses whose OFF time steps down each hour:
    10 s ON + 60/50/40/30 s OFF = a period of 70/60/50/40 s, and 40 s from hour 4 on. */
 static void testSoakAndPumpStages() {
-    reset("Recharge: first vent-check pulse, 15 min heat soak pump off, then the pump stages 70/60/50/40 s");
+    reset("Recharge: first vent-check pulse, 15 min heat soak pump off, then 30 s on / 20 s off for 20 min and 60 s on / 20 s off");
     Plant p; p.model = dryingModel;
     EXPECT(startRecharge(p), "recharge start refused");
     std::vector<uint32_t> edges;
@@ -863,12 +863,12 @@ static void testSoakAndPumpStages() {
         }
         return gaps[gaps.size() / 2];
     };
-    const uint32_t stage1 = periodAt(0.2), stage2 = periodAt(1.2), stage3 = periodAt(2.2), stage4 = periodAt(3.2), stage5 = periodAt(4.2);
-    EXPECT(stage1 >= 69000 && stage1 <= 74000, "hour 1 period %lu ms", (unsigned long)stage1);
-    EXPECT(stage2 >= 59000 && stage2 <= 64000, "hour 2 period %lu ms", (unsigned long)stage2);
-    EXPECT(stage3 >= 49000 && stage3 <= 54000, "hour 3 period %lu ms", (unsigned long)stage3);
-    EXPECT(stage4 >= 39000 && stage4 <= 44000, "hour 4 period %lu ms", (unsigned long)stage4);
-    EXPECT(stage5 >= 39000 && stage5 <= 44000, "hour 5 period %lu ms (the last stage holds)", (unsigned long)stage5);
+    const uint32_t stage1 = periodAt(0.0), stage2 = periodAt(0.5), stage3 = periodAt(1.2), stage4 = periodAt(2.2), stage5 = periodAt(4.2);
+    EXPECT(stage1 >= 49000 && stage1 <= 54000, "first 20 min period %lu ms (30 s on, 20 s off)", (unsigned long)stage1);
+    EXPECT(stage2 >= 79000 && stage2 <= 84000, "30 min period %lu ms (60 s on, 20 s off)", (unsigned long)stage2);
+    EXPECT(stage3 >= 79000 && stage3 <= 84000, "hour 1.2 period %lu ms", (unsigned long)stage3);
+    EXPECT(stage4 >= 79000 && stage4 <= 84000, "hour 2.2 period %lu ms", (unsigned long)stage4);
+    EXPECT(stage5 >= 79000 && stage5 <= 84000, "hour 4.2 period %lu ms (the last stage holds)", (unsigned long)stage5);
     EXPECT(logHas("Recharge cycle 1:") && logHas("kPa") , "no per-cycle record");
     EXPECT(logHas("dKpa peak") && logHas("From air"), "no differential or From air temperature in the record");
     EXPECT(!logHas("NO FLOW") && !logHas("BLOCKED"), "a pulse failed the vent check");
@@ -1636,7 +1636,7 @@ static void ratioModel(Plant& p, float ratio) {
 static float hoursHot(const Plant& p) { return p.hotSince == 0 ? 0.0f : (hostNowMs - p.hotSince) / 3600000.0f; }
 
 static void testRatioLoggedButDoesNotEndHotPhase() {
-    reset("Water ratio 1.1 from 30 min on: logged, but the hot phase runs the full 16 h (RECHARGE_EARLY_END 0)");
+    reset("Water ratio 1.1 from 30 min on: logged, but the hot phase runs the full 8 h (RECHARGE_EARLY_END 0)");
     Plant p;
     p.model = [](Plant& q) { ratioModel(q, hoursHot(q) < 0.5f ? 3.0f : 1.1f); };
     EXPECT(startRecharge(p), "recharge start refused");
@@ -1646,7 +1646,7 @@ static void testRatioLoggedButDoesNotEndHotPhase() {
     EXPECT(!logHas("Recharge end: water ratio"), "the ratio ended the hot phase");
     EXPECT(runUntil(p, idle, 20UL * 3600000UL), "never finished");
     const float hot = hoursHot(p);
-    EXPECT(logHas("16h max at temperature"), "not ended by the 16 h max");
+    EXPECT(logHas("8h max at temperature"), "not ended by the 8 h max");
     EXPECT(logHas("Stop: S16 RECHARGE_COMPLETE"), "no S16 stop");
     (void)hot;
 }

@@ -431,7 +431,7 @@ static void ratioModel(Plant8& p, float ratio) {
 }
 
 static void testRechargeCompletes8() {
-    reset("8DI-8RO recharge completes: vent checked in Pa on the median, 16 h hot phase, line purge, then the samples");
+    reset("8DI-8RO recharge completes: vent checked in Pa on the median, 8 h hot phase, line purge, then the samples");
     Plant8 p;
     p.model = [](Plant8& q) {
         const float hours = q.hotSince == 0 ? 0.0f : (hostNowMs - q.hotSince) / 3600000.0f;
@@ -442,7 +442,7 @@ static void testRechargeCompletes8() {
     EXPECT(runUntil(p, idle, 20UL * 3600000UL, 20), "recharge did not finish in 20 h");
     EXPECT(logHas("Stop: S16 RECHARGE_COMPLETE"), "no S16 stop");
     EXPECT(!logHas("Recharge end: water ratio"), "the ratio ended the hot phase (RECHARGE_EARLY_END is 0)");
-    EXPECT(logHas("16h max at temperature"), "the 16 h max did not end the hot phase");
+    EXPECT(logHas("8h max at temperature"), "the 8 h max did not end the hot phase");
     EXPECT(logHas("Line purge before the safety samples"), "no line purge before the samples");
     EXPECT(!logHas("NO FLOW") && !logHas("BLOCKED"), "a pulse failed the vent check");
     EXPECT(logCount("OK good") >= 20, "only %u good pulses", (unsigned)logCount("OK good"));
@@ -701,6 +701,7 @@ static void testEngineHeatFromPanelAndRemote() {
 }
 
 #include "test_sd.inc"
+#include "test_runs.inc"
 
 int main(int argc, char** argv) {
     setvbuf(stdout, nullptr, _IONBF, 0);
@@ -733,6 +734,10 @@ int main(int argc, char** argv) {
     testSdReadingsRows();
     testSdCardFailsAndReturns();
     testSdFullPrunesThenBlocks();
+    testLongRunVentLostMidRun();
+    testLongRunBlockedMidRun();
+    testLongRunColdFront();
+    testLongRunBurnOffAndRecord();
     printf("\n%d checks, %d failures\n", checks, failures);
     return failures == 0 ? 0 : 1;
 }

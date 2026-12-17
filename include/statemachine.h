@@ -193,6 +193,18 @@ private:
     bool _resumeCheckPending = false;   // after a resume: no heat until one vent-check pulse has been judged OK
     bool _soakDone = false;             // the first vent-check pulse and the heat soak are over
     uint32_t _pulsingStartMs = 0;       // millis() when the soak ended: the pump stages count from here
+    bool _runStarted = false;           // the current pump run has taken its reference and start values
+    uint32_t _nextVentCheckMs = 0;      // run time of the next mid-run vent check
+    bool _runStartExitValid = false;
+    float _runStartExitC = NAN;         // To-Engine exit air at the start of the run (cold-front guard)
+    bool _lastCleanExitValid = false;   // last exit-air reading taken while the probe was not being burned off
+    float _lastCleanExitC = NAN;
+    uint16_t _coldFronts = 0;           // runs ended early by the cold-front guard
+    static const uint8_t RUN_RING = 24;
+    float _runVals[RUN_RING] = {};      // clean To-Engine kPa readings of the current run
+    uint32_t _runMs[RUN_RING] = {};
+    uint8_t _runCount = 0;
+    uint8_t _runHead = 0;
     /* One clean record per pulse cycle (2026-12-15): the last few clean To-Engine readings before a pulse, and the
        highest one during it. */
     static const uint8_t CYCLE_RING = 12;
@@ -271,6 +283,9 @@ private:
     void beginGracefulEnd(RechargeEnd kind);
     void planRecoveryReset();
     uint32_t stageWaitMs() const;
+    struct RunPlan { uint32_t onMs; uint32_t offMs; };
+    RunPlan runPlan() const;                          // the pump run / pause of the current stage
+    bool ventRunCheck(uint32_t runElapsedMs, const char* label);  // mid-run vent check; false = a fault stopped the cycle
     void cycleTrack();
     void printCycleRecord(uint32_t pulseMs);
     void forceCooldown();
@@ -306,7 +321,7 @@ private:
     void finishRecharge();
     void checkValveCurrent();
     enum class VentResult { OK, FAULT, NOT_JUDGED };
-    VentResult judgeVentPulse(const char* label);
+    VentResult judgeVentPulse(const char* label, bool final = true);
     void trackVentPulse();
     int32_t ventPulseMedian(uint16_t newest) const;
     bool rechargeRatioDone();
