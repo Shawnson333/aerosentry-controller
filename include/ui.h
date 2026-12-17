@@ -43,7 +43,6 @@ void uiUpdateAdmin();
 void uiShowRelayTest();
 bool uiRelayTestVisible();
 void uiUpdateRelayTest();
-bool uiDiagnosticsVisible();
 
 /* Return to the Main screen. */
 void uiShowMain();

@@ -5,9 +5,7 @@
 
 static lv_obj_t* adminScreen = nullptr;
 static lv_obj_t* adminBody = nullptr;
-static lv_obj_t* adminDiagBtnLabel = nullptr;
 static bool adminVisible = false;
-static bool diagnosticsVisible = true;
 
 static void cbAdminBack(lv_event_t* e) {
     (void)e;
@@ -49,14 +47,6 @@ static void cbClearLock(lv_event_t* e) {
     if (panelClearLock()) uiUpdateAdmin();
 }
 
-static void cbToggleDiag(lv_event_t* e) {
-    (void)e;
-    diagnosticsVisible = !diagnosticsVisible;
-    lv_label_set_text(adminDiagBtnLabel,
-                      diagnosticsVisible ? "Hide main diag line" : "Show main diag line");
-}
-
-bool uiDiagnosticsVisible() { return diagnosticsVisible; }
 bool uiAdminVisible() {
     // A stop message or the idle logo may have replaced this screen: stop refreshing it then.
     if (adminVisible && lv_scr_act() != adminScreen) adminVisible = false;
@@ -123,7 +113,6 @@ void uiShowAdmin() {
             lv_obj_set_style_text_font(label, &lv_font_montserrat_20, 0);
             if (labelOut != nullptr) *labelOut = label;
         };
-        makeButton("Hide main diag line", 10, 240, cbToggleDiag, &adminDiagBtnLabel);
         makeButton("Relay test", 258, 130, cbRelayTest, nullptr);
         makeButton("Dry To", 396, 120, cbDryTo, nullptr);
         makeButton("Dry From", 524, 130, cbDryFrom, nullptr);

@@ -257,7 +257,7 @@ static bool tryMount() {
     if (!sdbMount()) {
         if (!reportedMissing) {
             reportedMissing = true;
-            note("Event: E04 SD_CARD_MISSING - no card found in the controller's TF slot (checked again every 30 s). Logging to the card is off.");
+            note("Event: E04 SD_CARD_MISSING - no usable card in the controller's TF slot: none inserted, not FAT32 or unreadable (checked again every 30 s). Logging to the card is off.");
         }
         return false;
     }

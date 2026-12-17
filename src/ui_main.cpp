@@ -17,7 +17,6 @@ static lv_obj_t* modeLabel = nullptr;
 static lv_obj_t* statusLabel = nullptr;
 static lv_obj_t* toEngineLabel = nullptr;
 static lv_obj_t* fromEngineLabel = nullptr;
-static lv_obj_t* outputLabel = nullptr;
 static lv_obj_t* extrasLabel = nullptr;  // ambient, chamber, vent (8DI-8RO, link version 2)
 static lv_obj_t* btnPurge = nullptr;
 static lv_obj_t* btnDryer = nullptr;
@@ -25,7 +24,6 @@ static lv_obj_t* btnRecharge = nullptr;
 static lv_obj_t* btnEngineHeat = nullptr;
 static lv_obj_t* btnEngineHeatLabel = nullptr;
 static lv_obj_t* btnStop = nullptr;
-static int16_t cycleW = 180, cycleGap = 16, cycleX0 = 0;  // four buttons in one row
 
 static void cbPurge(lv_event_t* e);
 static void cbDryer(lv_event_t* e);
@@ -94,27 +92,24 @@ void uiShowMain() {
 
         statusLabel = lv_label_create(mainScreen);
         lv_label_set_text(statusLabel, "Sensors offline");
-        lv_obj_align(statusLabel, LV_ALIGN_TOP_MID, 0, 198);
+        lv_obj_align(statusLabel, LV_ALIGN_TOP_MID, 0, 190);
         lv_obj_set_style_text_color(statusLabel, lv_color_hex(UI_TEXT_COLOR), 0);
         lv_obj_set_style_text_font(statusLabel, &lv_font_montserrat_20, 0);
 
-        toEngineLabel = lv_label_create(mainScreen);
-        lv_label_set_text(toEngineLabel, "To Engine: -- %");
-        lv_obj_align(toEngineLabel, LV_ALIGN_TOP_LEFT, 40, 240);
-        lv_obj_set_style_text_color(toEngineLabel, lv_color_hex(UI_TEXT_COLOR), 0);
-        lv_obj_set_style_text_font(toEngineLabel, &lv_font_montserrat_28, 0);
-
+        // From-Engine top left, To-Engine top right (user, 2026-12-16): the centre is for the buttons.
         fromEngineLabel = lv_label_create(mainScreen);
-        lv_label_set_text(fromEngineLabel, "From Engine: -- %");
-        lv_obj_align(fromEngineLabel, LV_ALIGN_TOP_RIGHT, -40, 240);
+        lv_label_set_text(fromEngineLabel, "From Engine\n-- %");
+        lv_obj_align(fromEngineLabel, LV_ALIGN_TOP_LEFT, 20, 12);
         lv_obj_set_style_text_color(fromEngineLabel, lv_color_hex(UI_TEXT_COLOR), 0);
         lv_obj_set_style_text_font(fromEngineLabel, &lv_font_montserrat_28, 0);
+        lv_obj_set_style_text_align(fromEngineLabel, LV_TEXT_ALIGN_LEFT, 0);
 
-        outputLabel = lv_label_create(mainScreen);
-        lv_label_set_text(outputLabel, "Pump off   Heat off   Fan off   Valves closed");
-        lv_obj_align(outputLabel, LV_ALIGN_TOP_MID, 0, 285);
-        lv_obj_set_style_text_color(outputLabel, lv_color_hex(UI_TEXT_COLOR), 0);
-        lv_obj_set_style_text_font(outputLabel, &lv_font_montserrat_20, 0);
+        toEngineLabel = lv_label_create(mainScreen);
+        lv_label_set_text(toEngineLabel, "To Engine\n-- %");
+        lv_obj_align(toEngineLabel, LV_ALIGN_TOP_RIGHT, -20, 12);
+        lv_obj_set_style_text_color(toEngineLabel, lv_color_hex(UI_TEXT_COLOR), 0);
+        lv_obj_set_style_text_font(toEngineLabel, &lv_font_montserrat_28, 0);
+        lv_obj_set_style_text_align(toEngineLabel, LV_TEXT_ALIGN_RIGHT, 0);
 
         extrasLabel = lv_label_create(mainScreen);
         lv_label_set_text(extrasLabel, "");
@@ -123,25 +118,20 @@ void uiShowMain() {
         lv_obj_set_style_text_font(extrasLabel, &lv_font_montserrat_20, 0);
         lv_obj_add_flag(extrasLabel, LV_OBJ_FLAG_HIDDEN);
 
-        // Four buttons in one row (2026-12-16): Engine Heat stays on screen while a cycle runs and the
-        // Stop button takes the first three places.
-        const int16_t btnW = cycleW, btnH = 100, gap = cycleGap;
-        cycleX0 = (DISPLAY_WIDTH - (btnW * 4 + gap * 3)) / 2;
-        const int16_t startX = cycleX0;
+        // 2x2 grid (user, 2026-12-16): Purge, Dryer / Recharge, Engine Heat. Engine Heat stays on screen while a cycle
+        // runs; the Stop button then takes the whole left column.
+        const int16_t btnW = 300, btnH = 95, gap = 20, rowGap = 13;
+        const int16_t x0 = (DISPLAY_WIDTH - (btnW * 2 + gap)) / 2;
+        const int16_t y0 = 222, y1 = y0 + btnH + rowGap;
 
-        btnPurge = makeButton(mainScreen, startX, 320, btnW, btnH,
-                              UI_ACCENT_COLOR, "Purge", cbPurge);
-        btnDryer = makeButton(mainScreen, startX + btnW + gap, 320, btnW, btnH,
-                              UI_ACCENT_COLOR, "Dryer", cbDryer);
-        btnRecharge = makeButton(mainScreen, startX + (btnW + gap) * 2, 320, btnW, btnH,
-                                 UI_ACCENT_COLOR, "Recharge", cbRecharge);
-        btnEngineHeat = makeButton(mainScreen, startX + (btnW + gap) * 3, 320, btnW, btnH,
-                                   UI_ACCENT_COLOR, "Engine\nHeat", cbEngineHeat);
+        btnPurge = makeButton(mainScreen, x0, y0, btnW, btnH, UI_ACCENT_COLOR, "Purge", cbPurge);
+        btnDryer = makeButton(mainScreen, x0 + btnW + gap, y0, btnW, btnH, UI_ACCENT_COLOR, "Dryer", cbDryer);
+        btnRecharge = makeButton(mainScreen, x0, y1, btnW, btnH, UI_ACCENT_COLOR, "Recharge", cbRecharge);
+        btnEngineHeat = makeButton(mainScreen, x0 + btnW + gap, y1, btnW, btnH, UI_ACCENT_COLOR, "Engine Heat", cbEngineHeat);
         btnEngineHeatLabel = lv_obj_get_child(btnEngineHeat, 0);
         lv_obj_set_style_text_align(btnEngineHeatLabel, LV_TEXT_ALIGN_CENTER, 0);
 
-        btnStop = makeButton(mainScreen, startX, 320, btnW * 3 + gap * 2, btnH,
-                             UI_WARN_COLOR, "STOP CYCLE", cbStop);
+        btnStop = makeButton(mainScreen, x0, y0, btnW, btnH * 2 + rowGap, UI_WARN_COLOR, "STOP CYCLE", cbStop);
         lv_obj_add_flag(btnStop, LV_OBJ_FLAG_HIDDEN);
     }
 
@@ -171,36 +161,21 @@ void uiUpdateDateTime(const char *text) {
     }
 }
 
+/* The status line is for the user only while it matters (2026-12-16): the progress of a running cycle, a link problem
+   and "Recharge needed". The idle sensor status (ready, offline...) lives on the Admin screen. */
 void uiUpdateStatus(const char* text) {
-    if (statusLabel != nullptr && text != nullptr) {
-        lv_label_set_text(statusLabel, text);
-        lv_obj_align(statusLabel, LV_ALIGN_TOP_MID, 0, 198);
-    }
+    if (statusLabel == nullptr || text == nullptr) return;
+    const PanelStatus& st = panelStatus();
+    const bool linkProblem = strncmp(text, "No link", 7) == 0 || strncmp(text, "Controller firmware", 19) == 0;
+    const char* shown = text;
+    if (!st.running && !linkProblem) shown = st.beadsWet ? "Recharge needed" : "";
+    lv_label_set_text(statusLabel, shown);
+    lv_obj_align(statusLabel, LV_ALIGN_TOP_MID, 0, 190);
 }
 
+/* The Pump/Heat/Fan/Valves line was a hold-over from before the Admin screen (user, 2026-12-16): gone from the user screen. */
 void uiUpdateOutputs(bool pumpOn, bool heaterOn, bool fanOn, bool valvesOpen, float chipC) {
-    if (outputLabel == nullptr) return;
-    if (!uiDiagnosticsVisible()) {
-        lv_obj_add_flag(outputLabel, LV_OBJ_FLAG_HIDDEN);
-        return;
-    }
-    lv_obj_clear_flag(outputLabel, LV_OBJ_FLAG_HIDDEN);
-    char buf[96];
-    if (chipC == chipC) {
-        snprintf(buf, sizeof(buf), "Pump %s   Heat %s   Fan %s   Valves %s   Chip %.0fC",
-                 pumpOn ? "ON" : "off",
-                 heaterOn ? "ON" : "off",
-                 fanOn ? "ON" : "off",
-                 valvesOpen ? "VENT" : "closed",
-                 chipC);
-    } else {
-        snprintf(buf, sizeof(buf), "Pump %s   Heat %s   Fan %s   Valves %s",
-                 pumpOn ? "ON" : "off",
-                 heaterOn ? "ON" : "off",
-                 fanOn ? "ON" : "off",
-                 valvesOpen ? "VENT" : "closed");
-    }
-    lv_label_set_text(outputLabel, buf);
+    (void)pumpOn; (void)heaterOn; (void)fanOn; (void)valvesOpen; (void)chipC;
 }
 
 /* One line under the buttons: ambient RH and temperature when the controller reports them valid. Hidden
@@ -226,13 +201,13 @@ void uiUpdateExtras(const PanelStatus& st) {
 void uiUpdateSensors(float toRH, float fromRH, bool toValid, bool fromValid) {
     char buf[40];
     if (toEngineLabel != nullptr) {
-        if (toValid) snprintf(buf, sizeof(buf), "To Engine: %.0f %%", toRH);
-        else snprintf(buf, sizeof(buf), "To Engine: -- %%");
+        if (toValid) snprintf(buf, sizeof(buf), "To Engine\n%.0f %%", toRH);
+        else snprintf(buf, sizeof(buf), "To Engine\n-- %%");
         lv_label_set_text(toEngineLabel, buf);
     }
     if (fromEngineLabel != nullptr) {
-        if (fromValid) snprintf(buf, sizeof(buf), "From Engine: %.0f %%", fromRH);
-        else snprintf(buf, sizeof(buf), "From Engine: -- %%");
+        if (fromValid) snprintf(buf, sizeof(buf), "From Engine\n%.0f %%", fromRH);
+        else snprintf(buf, sizeof(buf), "From Engine\n-- %%");
         lv_label_set_text(fromEngineLabel, buf);
     }
 }
