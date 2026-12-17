@@ -21,7 +21,7 @@ Current state only. Rules live in `.github/copilot-instructions.md` and `.github
 
 ## Built 2026-12-16, NOT flashed (see PROJECT_NOTES 2026-12-16)
 - Purge 1 h maximum (S25) is flashed on the controller only. **Engine Heat** (RO7, S26, link version 3, new main-screen row of four buttons and Engine Heat page, remote on/off, Heltec bridge firmware and web page) is built and host-tested but NOT flashed:
-  flash controller, panel (controller AC off, its USB unplugged) and the Heltec together, back up first. The old firmware on the Heltec would make the new bridge script drop every STATUS line.
+  flash controller, panel (controller AC off, its USB unplugged) and the Heltec together (no backups since 2026-12-16: commit, push and tag each flash). The old firmware on the Heltec would make the new bridge script drop every STATUS line.
 - Remote link still not diagnosed (code read, nothing found): capture the controller and the bridge with the Heltec plugged in.
 - Engine Heat to-do on hardware: the heater on RO7 with the 15 A circuit, ambient reading in the enclosure, panel page layout.
 

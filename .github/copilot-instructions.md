@@ -2,7 +2,7 @@
 ESP32-S3 Arduino/PlatformIO controller for a hangar engine dehumidifier (mains heater, pump, two valves). A wrong change can overheat the heater or push wet air into an engine. Code wins over docs. Start with `NEXT_SESSION.md` (current state, boards, MACs).
 
 ## Stop and ask
-- Never flash, upload, or start/stop a bench test unless told. Pin `--upload-port`; confirm the board by USB serial number (= MAC, listed in `NEXT_SESSION.md`) and back it up first.
+- Never flash, upload, or start/stop a bench test unless told. Pin `--upload-port`; confirm the board by USB serial number (= MAC, listed in `NEXT_SESSION.md`). No firmware backups (user, 2026-12-16): before each flash commit, push and tag the tree (`flash-<board>-<date>`); the image rebuilds from git.
 - No change to a safety value, thermal limit, relay map, pin or packet layout without the user's decision. Say plainly what is unverified; never present a guess as fact.
 - Capture serial logs, never poll them. Keep replies short. Every failure gets its own stop code (`docs/ERROR_CODES.md`), never renumbered.
 - Do not refactor and change behavior in one commit. After a behavior change add a dated section to `docs/PROJECT_NOTES.md`: what changed, what was not verified.
