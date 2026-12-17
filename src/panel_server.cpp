@@ -117,6 +117,16 @@ static void sendStatus(uint16_t seq, bool versionBad) {
     panelLinkCopyText(m.clockText, sizeof(m.clockText), st.clockText);
     panelLinkCopyText(m.statusText, sizeof(m.statusText), st.statusText);
     panelLinkCopyText(m.lastReason, sizeof(m.lastReason), lastReason);
+    m.ehKind = (uint8_t)st.engineHeat;
+    m.ehOutput = st.engineHeatOutput ? 1 : 0;
+    m.ehSetKind = st.engineHeatSettings.kind;
+    m.ehSetHours = st.engineHeatSettings.holdHours;
+    m.ehSetDays = st.engineHeatSettings.days;
+    m.ehSetIndefinite = st.engineHeatSettings.indefinite;
+    m.ehSetBelowF = st.engineHeatSettings.belowF;
+    m.ehRemainingS = st.engineHeatRemainingS;
+    m.ehIndefinite = st.engineHeatIndefinite ? 1 : 0;
+    panelLinkCopyText(m.ehText, sizeof(m.ehText), st.engineHeatText);
     send(PANEL_STATUS, seq, &m, sizeof(m));
 }
 
@@ -269,6 +279,24 @@ static void handleRequest(const PanelFrame& f) {
                 panelSetConfig(c);
                 setResult(s.cmdId, true, nullptr);
                 remember();
+                break;
+            }
+            case PANEL_ENGINE_HEAT: {
+                PanelEngineHeatMsg e;
+                if (!payloadAs(f, e) || e.cmdId == 0 || alreadyApplied(e.cmdId)) break;
+                lastCmdId = e.cmdId;
+                if (e.action == PANEL_EH_START) {
+                    EngineHeatSettings s = {e.kind, e.holdHours, e.days, e.indefinite, e.belowF};
+                    panelEngineHeatStart(s, startResult);
+                } else if (e.action == PANEL_EH_STOP) {
+                    panelEngineHeatStop();
+                    startResult(true, nullptr);
+                } else {
+                    startResult(false, "Unknown Engine Heat action.");
+                }
+                remember();
+                Serial.printf("Panel: Engine Heat %u %s\n", (unsigned)e.action,
+                              lastResult == PANEL_RESULT_ACCEPTED ? "accepted" : "refused");
                 break;
             }
             case PANEL_ADMIN: {

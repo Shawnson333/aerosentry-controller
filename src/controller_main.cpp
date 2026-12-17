@@ -18,6 +18,9 @@
 #include "radio_link.h"
 #include "run_state.h"
 #include "probe_care.h"
+#include "engine_heat.h"
+#include "sd_log.h"
+#include "serial_tee.h"
 #include "panel_server.h"
 #include "panel_power.h"
 
@@ -40,6 +43,7 @@ static void rs485Read() {
 
 void setup() {
     Serial.begin(115200);
+    serialTeeBegin();  // ESP-IDF log lines go to the SD log too (include/serial_tee.h)
 
     // Relays first: output 0x00 is written before the pins become outputs, before anything
     // else, including the wait for the USB console. The TCA9554 itself powers up with every
@@ -69,6 +73,7 @@ void setup() {
     const SystemMode interrupted = runStateBegin();
     probeCareBegin();
     stateMachine.begin();
+    engineHeatBegin();
     ResumeRecord resume = {};
     const bool resumed = interrupted != SystemMode::IDLE && runStateTakeResume(resume) && stateMachine.resumeCycle(resume);
     if (!resumed && (interrupted != SystemMode::IDLE || runStateUnexpectedReset())) {
@@ -100,6 +105,8 @@ void loop() {
     relay.update();                         // test pulse end, read-back check, fault retries
     radioLinkUpdate();
     stateMachine.update();
+    engineHeatUpdate();                     // RO7, independent of the cycle modes
+    sdLogUpdate();                          // the readings row for the SD log, when due
     rs485Read();
     panelServerUpdate();                    // stop messages, E01
     panelPowerUpdate();                     // RO6 reset, E02

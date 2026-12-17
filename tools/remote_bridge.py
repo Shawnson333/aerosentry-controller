@@ -37,9 +37,9 @@ ACK_WAIT_S = 3.0        # wait this long for the controller to acknowledge a com
 STOP_TRIES = 3          # the Heltec broadcasts commands (no radio retry); STOP is resent, a repeat is harmless
 
 STATUS_FLAGS = ("running", "relays", "toValid", "fromValid", "chamberValid", "valve",
-                "autoRecharge", "pump", "heat", "fan")
+                "autoRecharge", "engineHeat", "engineHeatOn", "pump", "heat", "fan")
 STATUS_NUMBERS = ("toRh", "fromRh", "chamberF", "chipC")
-EVENT_KEYS = ("mode", "running", "relays", "valve", "autoRecharge", "pump", "heat", "fan")
+EVENT_KEYS = ("mode", "running", "relays", "valve", "autoRecharge", "engineHeat", "engineHeatOn", "pump", "heat", "fan")
 SENSORS = (("toValid", "toRh"), ("fromValid", "fromRh"), ("chamberValid", "chamberF"))
 
 # The published state: what the page gets. Guarded by status_lock.
@@ -51,6 +51,8 @@ status = {
     "relays": False,
     "valve": False,
     "autoRecharge": False,
+    "engineHeat": False,
+    "engineHeatOn": False,
     "toValid": False,
     "fromValid": False,
     "chamberValid": False,
@@ -257,7 +259,7 @@ def find_heltec():
 
 
 def send_command(name, on_min, off_hr, target, auto_recharge):
-    tries = STOP_TRIES if name == "STOP" else 1
+    tries = STOP_TRIES if name in ("STOP", "HEATOFF") else 1
     for attempt in range(1, tries + 1):
         result = send_once(name, on_min, off_hr, target, auto_recharge)
         if result["ok"] or result.get("final"):
@@ -379,6 +381,8 @@ class Handler(BaseHTTPRequestHandler):
             "manual": "MANUAL",
             "auto": "AUTO",
             "stop": "STOP",
+            "heaton": "HEATON",
+            "heatoff": "HEATOFF",
         }
         if payload.get("command") == "recharge":
             self.send_json({"ok": False, "accepted": False,

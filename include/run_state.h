@@ -64,4 +64,8 @@ void runStateRestart();
 /* At boot: the record when the last reset was the planned one and the record is fresh, else false. Always consumed. */
 bool runStateTakeResume(ResumeRecord& record);
 
+/* Engine Heat record (src/engine_heat.cpp): small blob, written only when it is started, stopped or edited (never periodically). */
+bool runStateLoadEngineHeat(void* data, size_t size);
+void runStateSaveEngineHeat(const void* data, size_t size);
+
 #endif // RUN_STATE_H

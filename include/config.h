@@ -145,8 +145,37 @@
 #define RESUME_MAX_AGE_S            120
 #define SENSOR_LOSS_GRACE_MS    30000UL // Sensors may be missing this long before a cycle stops (worst radio gap seen: 3.2 s)
 
-/* Purge and manual dryer run until the user stops them or To-Engine stays
-   above SAT_LIMIT_RH for SAT_HOLD_MS. They do not end on a fixed timer. */
+/* --- Engine Heat (user, 2026-12-16): RO7 drives a dumb off-the-shelf heater, no feedback, 8DI-8RO only ---
+   Two modes: hold (on for 1-24 h) and below-temperature (on below the set ambient F, off at set + hysteresis,
+   for 1-10 days or until stopped). Independent of the cycle modes; blocks a Recharge while on (one 15 A circuit). */
+#define ENGINE_HEAT_HOLD_HOURS_MIN   1
+#define ENGINE_HEAT_HOLD_HOURS_MAX   24
+#define ENGINE_HEAT_DAYS_MIN         1
+#define ENGINE_HEAT_DAYS_MAX         10
+#define ENGINE_HEAT_BELOW_F_MIN      32
+#define ENGINE_HEAT_BELOW_F_MAX      55
+#define ENGINE_HEAT_HYSTERESIS_F     2       // on below the set temperature, off at set + this
+#define ENGINE_HEAT_SENSOR_RESET_MS  120000UL  // below-temperature mode: ambient lost this long: one board restart that resumes
+#define ENGINE_HEAT_SENSOR_LOSS_MS   300000UL  // ...lost this long: Engine Heat stops (S26); the heater holds its last state until then
+#define ENGINE_HEAT_SENSOR_OK_MS     600000UL  // ambient good this long re-arms the one restart
+#define ENGINE_HEAT_RESUME_EPOCH_MIN 1700000000UL  // a clock below this is not set: no timed resume after a power loss
+
+/* --- SD logger (8DI-8RO TF slot, src/sd_log.cpp; 2026-12-16) --- */
+#define SD_LOG_SLOT_BYTES         320       // one queued line; longer lines are cut
+#define SD_LOG_STREAM_SLOTS       128       // serial lines waiting for the writer task
+#define SD_LOG_ROW_SLOTS          8
+#define SD_LOG_EVENT_SLOTS        16
+#define SD_LOG_REMOUNT_MS         30000UL   // no card: look again this often
+#define SD_LOG_FLUSH_MS           5000UL    // data reaches the card at least this often (an E-stop may lose the last seconds)
+#define SD_LOG_ROW_IDLE_MS        60000UL   // readings row, idle
+#define SD_LOG_ROW_RUN_MS         10000UL   // readings row, a cycle running
+#define SD_LOG_SPACE_CHECK_MS     600000UL
+#define SD_LOG_MIN_FREE_BYTES     200000000ULL  // below this the oldest logs are deleted
+#define SD_LOG_PRUNE_TARGET_BYTES 500000000ULL  // ...until this much is free
+
+/* Manual dryer runs until the user stops it or To-Engine stays above
+   SAT_LIMIT_RH for SAT_HOLD_MS. Purge does the same but ends at PURGE_MAX_MS (S25). */
+#define PURGE_MAX_MS            3600000UL  // Purge: 1 h maximum (user, 2026-12-16)
 
 #define AUTO_SAMPLE_INTERVAL_MS 3600000UL // Auto: 1 hour between samples
 #define AUTO_SAMPLE_RUN_MS      30000UL   // Auto: pump runs this long to pull a full breath of engine air to the sensor before a sample (user, 2026-11-24; was 10 s)

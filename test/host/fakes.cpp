@@ -178,3 +178,13 @@ bool runStateTakeResume(ResumeRecord& record) {
 bool hostBeadsWet = false;  // the NVS desiccant lock; each scenario starts with it clear
 bool runStateBeadsWet() { return hostBeadsWet; }
 void runStateSetBeadsWet(bool wet) { hostBeadsWet = wet; }
+
+std::vector<uint8_t> hostEngineHeatBlob;  // the NVS Engine Heat record; each scenario starts with it empty
+bool runStateLoadEngineHeat(void* data, size_t size) {
+    if (hostEngineHeatBlob.size() != size) return false;
+    memcpy(data, hostEngineHeatBlob.data(), size);
+    return true;
+}
+void runStateSaveEngineHeat(const void* data, size_t size) {
+    hostEngineHeatBlob.assign((const uint8_t*)data, (const uint8_t*)data + size);
+}

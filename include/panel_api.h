@@ -22,6 +22,7 @@
 #include <stddef.h>
 #include "statemachine.h"  // Command, SystemMode, ModeConfig (types only)
 #include "system_clock.h"  // ClockField
+#include "engine_heat.h"   // EngineHeatSettings
 
 struct PanelStatus {
     SystemMode mode;
@@ -37,6 +38,12 @@ struct PanelStatus {
     float chamberF;
     float ventPa;               // the vent sensor's datasheet scale (about 3.1x low, PROJECT_NOTES 2026-12-09)
     ModeConfig config;          // the controller's settings
+    EngineHeatKind engineHeat;  // running kind, OFF when not (8DI-8RO)
+    bool engineHeatOutput;      // RO7 on
+    bool engineHeatIndefinite;
+    uint32_t engineHeatRemainingS;
+    EngineHeatSettings engineHeatSettings;  // the saved ones
+    char engineHeatText[56];
     char statusText[80];
     char clockText[24];
 };
@@ -76,6 +83,10 @@ void panelStart(Command cmd, PanelResultFn onResult);
 void panelStop();
 /* Replace the dryer settings (live, not saved; the controller clamps them). */
 void panelSetConfig(const ModeConfig& config);
+
+/* Engine Heat (2026-12-16): independent of the cycles. Start saves the settings; Stop always works. */
+void panelEngineHeatStart(const EngineHeatSettings& settings, PanelResultFn onResult);
+void panelEngineHeatStop();
 
 /* Admin (bench tests). */
 void panelEndCycle();                   // S22, no cool down

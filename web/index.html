@@ -42,6 +42,7 @@
         <dt>Chip</dt><dd id="chip">—</dd>
         <dt>Outputs</dt><dd id="outputs">—</dd>
         <dt>Valve</dt><dd id="valve">—</dd>
+        <dt>Engine Heat</dt><dd id="engineHeat">—</dd>
         <dt>Auto Recharge</dt><dd id="autoRecharge">—</dd>
         <dt>Last reply</dt><dd id="reply">—</dd>
         <dt>Updated</dt><dd id="updated">—</dd>
@@ -52,8 +53,10 @@
       <button type="button" data-command="manual" disabled>Manual dryer</button>
       <button type="button" data-command="auto" disabled>Auto dryer</button>
       <button type="button" class="stop" data-command="stop" disabled>Stop</button>
+      <button type="button" data-command="heaton" disabled>Engine Heat on</button>
+      <button type="button" class="stop" data-command="heatoff" disabled>Engine Heat off</button>
     </div>
-    <p class="banner" style="margin-top:12px">Recharge and Auto Recharge are started only at the unit,
+    <p class="banner" style="margin-top:12px">Engine Heat on starts it with the settings last chosen at the unit. Stop does not turn it off; Engine Heat off does. Recharge and Auto Recharge are started only at the unit,
       after its on-screen safety check. Nobody here can see that the unit is somewhere safe to get hot
       and expel water. Remote dryer starts always run with Auto Recharge off.</p>
     <label>Manual dryer on time
@@ -89,6 +92,9 @@
       const reply = document.getElementById("reply");
       reply.textContent = s.lastReply || "—";
       reply.className = s.accepted === true ? "ok" : s.accepted === false ? "bad" : "";
+      document.getElementById("engineHeat").textContent = s.connected
+        ? (s.engineHeat ? (s.engineHeatOn ? "On (heater running)" : "Armed (heater off, warm enough)") : "Off")
+        : "—";
       document.getElementById("autoRecharge").textContent = s.connected
         ? (s.autoRecharge ? (s.running ? "Armed for this cycle" : "On at the unit") : "Off")
         : "—";

@@ -18,13 +18,20 @@
 
 #include <Arduino.h>
 #include <Wire.h>
+#include <esp_now.h>
 #include <functional>
 #include <vector>
 #include "config.h"
 #include "sensors.h"
 #include "relay.h"
 #include "statemachine.h"
+#include "engine_heat.h"
+#include "sd_log.h"
+#include "logging.h"
+#include <map>
+#include <string>
 #include "radio_link.h"
+#include "link_packet.h"
 #include "probe_heat.h"
 #include "probe_care.h"
 #include "rtc_chip.h"
@@ -125,6 +132,9 @@ static void step(Plant8& p, uint32_t dt) {
     relay.update();
     radioLinkUpdate();
     stateMachine.update();
+    engineHeatUpdate();
+    sdLogUpdate();
+    sdLogService();
     panelServerUpdate();
     panelPowerUpdate();
     const uint32_t waited = hostDelayMs - delayBefore;
@@ -148,10 +158,10 @@ static void step(Plant8& p, uint32_t dt) {
     }
     if (!relay.testActive()) {
         if (mode == SystemMode::IDLE) {
-            invariant((hostRelayOutputs() & ~(1u << RELAY_BIT_PANEL_POWER)) == 0, "J4 relay on while idle");
+            invariant((hostRelayOutputs() & ~((1u << RELAY_BIT_PANEL_POWER) | (1u << RELAY_BIT_AUX_ENGINE))) == 0, "J4 relay on while idle");
         }
-        invariant((hostRelayOutputs() & ((1u << RELAY_BIT_AUX_ENGINE) | (1u << RELAY_BIT_AUX_ACCESSORY))) == 0,
-                  "J5 RO7 or RO8 driven");
+        invariant((hostRelayOutputs() & (1u << RELAY_BIT_AUX_ACCESSORY)) == 0, "J5 RO8 driven");
+        invariant(relayBit(RELAY_BIT_AUX_ENGINE) == engineHeatOutputOn() || skipping, "J5 RO7 driven without Engine Heat");
     }
     if (panelCutRelay()) invariant(!panelServerLinkUp(), "J5 RO6 cut the panel while its link was up");
     invariant(hostBoard.earlyReads == 0, "J6 a sensor was read before its conversion time");
@@ -184,6 +194,11 @@ static bool idle() { return stateMachine.mode() == SystemMode::IDLE; }
 
 extern bool hostRestartRequested;
 extern bool hostResumeSaved;
+extern std::vector<uint8_t> hostEngineHeatBlob;
+extern std::map<std::string, std::string> hostSdFiles;
+extern bool hostSdPresent, hostSdFailWrites;
+extern int64_t hostSdFree;
+void hostSdReset();
 
 static void reset(const char* name) {
     currentTest = name;
@@ -199,7 +214,12 @@ static void reset(const char* name) {
     relay.begin();
     sensorsBegin();
     probeCareBegin();
+    hostEngineHeatBlob.clear();
+    hostSdReset();
+    sdLogResetForTest();
+    logger.begin();
     stateMachine.begin();
+    engineHeatBegin();
     panelServerBegin(serverWrite);
     toController.clear();
     toPanel.clear();
@@ -322,6 +342,7 @@ static bool hostReboot(Plant8& p) {
     sensorsBegin();
     probeCareBegin();
     stateMachine.begin();
+    engineHeatBegin();
     ResumeRecord record = {};
     return runStateTakeResume(record) && stateMachine.resumeCycle(record);
 }
@@ -504,7 +525,7 @@ static void testPanelGetsNewFields() {
     runFor(p, 5000);
     const PanelStatus& st = client.status();
     EXPECT(client.linkUp(), "client link not up");
-    EXPECT(PANEL_LINK_VERSION == 2, "link version %d", PANEL_LINK_VERSION);
+    EXPECT(PANEL_LINK_VERSION == 3, "link version %d", PANEL_LINK_VERSION);
     EXPECT(st.ambientOk && fabsf(st.ambientRH - 55.5f) < 0.1f && fabsf(st.ambientC - 18.0f) < 0.11f,
            "ambient %d %.2f%% %.2fC", (int)st.ambientOk, st.ambientRH, st.ambientC);
     EXPECT(st.chamberOk && fabsf(st.chamberF - 70.0f) < 0.6f, "chamber %d %.1fF", (int)st.chamberOk, st.chamberF);
@@ -514,6 +535,172 @@ static void testPanelGetsNewFields() {
     EXPECT(!st.ambientOk && !st.chamberOk && !st.ventOk, "stale readings still shown as valid (%d %d %d)",
            (int)st.ambientOk, (int)st.chamberOk, (int)st.ventOk);
 }
+
+static EngineHeatSettings heatSettings(EngineHeatKind kind, uint8_t hours, uint8_t days, bool indefinite, uint8_t belowF) {
+    EngineHeatSettings s = {(uint8_t)kind, hours, days, (uint8_t)indefinite, belowF};
+    return s;
+}
+bool hostEhAnswered = false, hostEhAccepted = false;
+static const uint8_t BRIDGE_MAC8[6] = {0x10, 0xBD, 0xA3, 0x5A, 0x7C, 0x94};
+static const uint8_t STRANGER_MAC8[6] = {0x02, 0x11, 0x22, 0x33, 0x44, 0x55};
+static void sendHeatRemote(const uint8_t* mac, uint8_t code) {
+    if (skipping) return;
+    static uint16_t sequence = 500;
+    LinkCommand cmd = {};
+    cmd.magic = AEROSENTRY_LINK_MAGIC;
+    cmd.kind = LINK_KIND_COMMAND;
+    cmd.command = code;
+    cmd.dryerOnMinutes = 3;
+    cmd.dryerOffHours = 1;
+    cmd.dryerTargetRH = 20;
+    cmd.sequence = sequence++;
+    hostEspNowReceive(mac, (const uint8_t*)&cmd, sizeof(cmd));
+}
+static bool engineRelay() { return relayBit(RELAY_BIT_AUX_ENGINE); }
+static void setAmbientF(float f) { hostBoard.sht[2].tempC = (f - 32.0f) * 5.0f / 9.0f; }
+
+static void testEngineHeatHold() {
+    reset("Engine Heat hold 2 h: RO7 on, survives a Purge stop, off after 2 h; Recharge refused meanwhile");
+    Plant8 p;
+    runFor(p, 5000);
+    EXPECT(engineHeatStart(heatSettings(EngineHeatKind::HOLD, 2, 1, false, 40)) == nullptr, "start refused");
+    runFor(p, 3000);
+    EXPECT(engineRelay(), "RO7 not on");
+    EXPECT(!stateMachine.command(Command::START_RECHARGE) || stateMachine.mode() != SystemMode::RECHARGE, "recharge ran with Engine Heat on");
+    runFor(p, 500);
+    EXPECT(stateMachine.mode() != SystemMode::RECHARGE, "recharge started with Engine Heat on");
+    EXPECT(stateMachine.startBlockReason(Command::START_RECHARGE) != nullptr, "no block reason for a recharge");
+    EXPECT(stateMachine.command(Command::START_PURGE), "purge refused");
+    runFor(p, 20000);
+    stateMachine.command(Command::STOP);
+    runFor(p, 5000);
+    EXPECT(idle() && engineRelay(), "Stop of the purge touched Engine Heat");
+    runFor(p, 3600UL * 1000UL - 40000UL, 50);
+    EXPECT(engineRelay() && engineHeatRemainingS() > 3000, "ended early (%lu s left)", (unsigned long)engineHeatRemainingS());
+    EXPECT(runUntil(p, [] { return !engineRelay(); }, 3700UL * 1000UL, 50), "RO7 still on after 2 h");
+    EXPECT(!engineHeatActive(), "still active");
+    EXPECT(logHas("Engine Heat ended: its time was up"), "no end line");
+    EXPECT(stateMachine.startBlockReason(Command::START_RECHARGE) == nullptr, "recharge still blocked");
+}
+
+static void testEngineHeatBelowTemp() {
+    reset("Engine Heat below 45 F: on below, off at 47 F, stays between; remote stop");
+    Plant8 p;
+    setAmbientF(60.0f);
+    runFor(p, 5000);
+    EXPECT(engineHeatStart(heatSettings(EngineHeatKind::BELOW_TEMP, 4, 2, false, 45)) == nullptr, "start refused");
+    runFor(p, 3000);
+    EXPECT(!engineRelay(), "on at 60 F");
+    setAmbientF(44.0f);
+    runFor(p, 4000);
+    EXPECT(engineRelay(), "not on at 44 F");
+    setAmbientF(46.0f);
+    runFor(p, 4000);
+    EXPECT(engineRelay(), "off inside the hysteresis band (46 F)");
+    setAmbientF(47.5f);
+    runFor(p, 4000);
+    EXPECT(!engineRelay(), "still on at 47.5 F");
+    setAmbientF(46.0f);
+    runFor(p, 4000);
+    EXPECT(!engineRelay(), "came back on inside the band (46 F)");
+    setAmbientF(40.0f);
+    runFor(p, 4000);
+    EXPECT(engineRelay(), "not on at 40 F");
+    engineHeatStop(true);
+    runFor(p, 2000);
+    EXPECT(!engineRelay() && !engineHeatActive(), "remote stop did not end it");
+}
+
+static void testEngineHeatResume() {
+    reset("Engine Heat resumes after a restart inside its window and ends if the window passed while off");
+    Plant8 p;
+    runFor(p, 5000);
+    EXPECT(engineHeatStart(heatSettings(EngineHeatKind::HOLD, 3, 1, false, 40)) == nullptr, "start refused");
+    runFor(p, 3600UL * 1000UL, 50);
+    hostReboot(p);
+    runFor(p, 3000);
+    EXPECT(engineHeatActive() && engineRelay(), "not resumed");
+    EXPECT(engineHeatRemainingS() > 3600UL * 2 - 600 && engineHeatRemainingS() <= 3600UL * 2, "%lu s left", (unsigned long)engineHeatRemainingS());
+    hostNowMs += 3UL * 3600UL * 1000UL;   // power off for 3 h
+    hostReboot(p);
+    runFor(p, 3000);
+    EXPECT(!engineHeatActive() && !engineRelay(), "resumed after its window");
+    EXPECT(logHas("window ended while the controller was off"), "no end line");
+}
+
+static void testEngineHeatAmbientLost() {
+    reset("Engine Heat below-temperature, ambient lost: one restart at 2 min, S26 and off at 5 min");
+    Plant8 p;
+    setAmbientF(40.0f);
+    runFor(p, 5000);
+    EXPECT(engineHeatStart(heatSettings(EngineHeatKind::BELOW_TEMP, 4, 1, true, 45)) == nullptr, "start refused");
+    runFor(p, 3000);
+    EXPECT(engineRelay(), "not on at 40 F");
+    hostBoard.muxPresent = false;
+    const uint32_t lostAt = hostNowMs;
+    EXPECT(runUntil(p, [] { return hostRestartRequested; }, ENGINE_HEAT_SENSOR_RESET_MS + 20000UL, 50), "no restart (ran %lu ms, ambientReady %d)", (unsigned long)(hostNowMs - lostAt), (int)ambientReady());
+    EXPECT(hostNowMs - lostAt >= ENGINE_HEAT_SENSOR_RESET_MS - 5000UL, "restart after only %lu ms", (unsigned long)(hostNowMs - lostAt));
+    hostReboot(p);
+    EXPECT(engineHeatActive(), "not resumed after the restart");
+    const uint32_t rebootAt = hostNowMs;
+    EXPECT(runUntil(p, [] { return logHas("Stop: S26"); }, ENGINE_HEAT_SENSOR_LOSS_MS + 30000UL, 50), "no S26");
+    EXPECT(hostNowMs - rebootAt >= ENGINE_HEAT_SENSOR_LOSS_MS - 5000UL, "S26 after only %lu ms", (unsigned long)(hostNowMs - rebootAt));
+    EXPECT(!engineRelay() && !engineHeatActive(), "heater still on after S26");
+    EXPECT(!hostRestartRequested, "a second restart was requested");
+}
+
+static void testEngineHeatBlockedInRecharge() {
+    reset("Engine Heat refused while a Recharge runs");
+    Plant8 p;
+    p.model = [](Plant8& q) { ratioModel(q, 2.5f); };
+    runFor(p, 10000);
+    EXPECT(stateMachine.command(Command::START_RECHARGE), "recharge start refused");
+    runFor(p, 5000);
+    EXPECT(stateMachine.mode() == SystemMode::RECHARGE, "not in a recharge");
+    EXPECT(engineHeatStart(heatSettings(EngineHeatKind::HOLD, 2, 1, false, 40)) != nullptr, "Engine Heat started in a Recharge");
+    EXPECT(!engineRelay(), "RO7 on");
+}
+
+static void testEngineHeatFromPanelAndRemote() {
+    reset("Engine Heat over the panel link and the remote link: start, status, stop; remote on uses the saved settings");
+    Plant8 p;
+    p.useClient = true;
+    runFor(p, 5000);
+    bool accepted = false, answered = false;
+    client.engineHeatStart(heatSettings(EngineHeatKind::HOLD, 5, 1, false, 40), [](bool ok, const char*) {
+        // runs inside the client's update(): note the answer only
+        extern bool hostEhAnswered, hostEhAccepted;
+        hostEhAnswered = true;
+        hostEhAccepted = ok;
+    });
+    EXPECT(runUntil(p, [] { return engineRelay(); }, 5000), "RO7 not on after the panel start");
+    extern bool hostEhAnswered, hostEhAccepted;
+    accepted = hostEhAccepted;
+    answered = hostEhAnswered;
+    EXPECT(answered && accepted, "no accepted answer (%d %d)", (int)answered, (int)accepted);
+    runFor(p, 3000);
+    EXPECT(client.status().engineHeat == EngineHeatKind::HOLD && client.status().engineHeatOutput, "panel status does not show it");
+    EXPECT(client.status().engineHeatSettings.holdHours == 5, "settings not reported (%d h)", (int)client.status().engineHeatSettings.holdHours);
+    client.engineHeatStop();
+    EXPECT(runUntil(p, [] { return !engineRelay(); }, 5000), "RO7 still on after the panel stop");
+    EXPECT(client.status().engineHeat == EngineHeatKind::OFF || runUntil(p, [] { return client.status().engineHeat == EngineHeatKind::OFF; }, 3000),
+           "panel status still shows it");
+    // Remote: on uses the saved settings (5 h hold), Stop leaves it alone, off ends it; a stranger cannot start it.
+    sendHeatRemote(STRANGER_MAC8, REMOTE_ENGINE_HEAT_ON);
+    runFor(p, 2000);
+    EXPECT(!engineRelay(), "a stranger started Engine Heat");
+    sendHeatRemote(BRIDGE_MAC8, REMOTE_ENGINE_HEAT_ON);
+    runFor(p, 2000);
+    EXPECT(engineRelay() && engineHeatSettings().holdHours == 5, "remote start did not use the saved settings");
+    sendHeatRemote(BRIDGE_MAC8, REMOTE_STOP);
+    runFor(p, 2000);
+    EXPECT(engineRelay(), "the cycle Stop ended Engine Heat");
+    sendHeatRemote(BRIDGE_MAC8, REMOTE_ENGINE_HEAT_OFF);
+    runFor(p, 2000);
+    EXPECT(!engineRelay() && !engineHeatActive(), "remote off did not end it");
+}
+
+#include "test_sd.inc"
 
 int main(int argc, char** argv) {
     setvbuf(stdout, nullptr, _IONBF, 0);
@@ -535,6 +722,17 @@ int main(int argc, char** argv) {
     testVentBlockedPa();
     testValveStuckPa();
     testRechargeCompletes8();
+    testEngineHeatHold();
+    testEngineHeatBelowTemp();
+    testEngineHeatResume();
+    testEngineHeatAmbientLost();
+    testEngineHeatBlockedInRecharge();
+    testEngineHeatFromPanelAndRemote();
+    testSdNoCardThenCard();
+    testSdRunFileAndEvents();
+    testSdReadingsRows();
+    testSdCardFailsAndReturns();
+    testSdFullPrunesThenBlocks();
     printf("\n%d checks, %d failures\n", checks, failures);
     return failures == 0 ? 0 : 1;
 }

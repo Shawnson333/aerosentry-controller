@@ -31,6 +31,8 @@ public:
     void start(Command cmd, PanelResultFn onResult);
     void stop();
     void setConfig(const ModeConfig& config);
+    void engineHeatStart(const EngineHeatSettings& settings, PanelResultFn onResult);
+    void engineHeatStop();
     void endCycle();
     void forceCooldown();
     bool clearLock();

@@ -8,6 +8,7 @@
 #include "logging.h"
 #include "probe_care.h"
 #include "run_state.h"
+#include "engine_heat.h"
 #include <math.h>
 #include <time.h>
 
@@ -44,6 +45,12 @@ void panelUpdate() {
     status.ambientRH = status.ambientC = status.chamberF = status.ventPa = NAN;
 #endif
     status.config = stateMachine.config;
+    status.engineHeat = engineHeatKind();
+    status.engineHeatOutput = engineHeatOutputOn();
+    status.engineHeatIndefinite = engineHeatIndefinite();
+    status.engineHeatRemainingS = engineHeatRemainingS();
+    status.engineHeatSettings = engineHeatSettings();
+    snprintf(status.engineHeatText, sizeof(status.engineHeatText), "%s", engineHeatStatusText());
     snprintf(status.statusText, sizeof(status.statusText), "%s", stateMachine.statusText());
     systemClockFormat(status.clockText, sizeof(status.clockText));
 }
@@ -59,6 +66,13 @@ void panelStart(Command cmd, PanelResultFn onResult) {
         onResult(accepted, accepted ? nullptr : (block != nullptr ? block : "Unable to start cycle."));
     }
 }
+
+void panelEngineHeatStart(const EngineHeatSettings& settings, PanelResultFn onResult) {
+    const char* block = engineHeatStart(settings);
+    if (onResult != nullptr) onResult(block == nullptr, block);
+}
+
+void panelEngineHeatStop() { engineHeatStop(false); }
 
 void panelStop() { stateMachine.command(Command::STOP); }
 

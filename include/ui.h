@@ -50,6 +50,10 @@ void uiShowMain();
 void uiShowDryerSetup();
 void uiShowAutoCycle();
 void uiShowClock();
+struct PanelStatus;
+void uiShowEngineHeat();
+void uiUpdateEngineHeatPage();   // once a second while the page is shown
+void uiUpdateEngineHeatButton(const PanelStatus& st);  // main screen button: shows when it is on
 
 /* Start a cycle, or show why the required sensor is unavailable. */
 void uiHandleStartResult(Command cmd);

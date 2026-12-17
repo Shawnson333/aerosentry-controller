@@ -68,6 +68,8 @@ static const char *commandName(uint8_t command) {
         case REMOTE_DRYER_AUTO: return "AUTO";
         case REMOTE_RECHARGE: return "RECHARGE";
         case REMOTE_STOP: return "STOP";
+        case REMOTE_ENGINE_HEAT_ON: return "HEATON";
+        case REMOTE_ENGINE_HEAT_OFF: return "HEATOFF";
         default: return "UNKNOWN";
     }
 }
@@ -102,7 +104,7 @@ static void onReceive(const uint8_t *mac, const uint8_t *data, int len) {
         formatTenths(chamberF, sizeof(chamberF), status.chamberFTimes10);
         formatTenths(chipC, sizeof(chipC), status.chipCTimes10);
         queueLine("STATUS mode=%s running=%u relays=%u toValid=%u fromValid=%u chamberValid=%u valve=%u "
-                  "autoRecharge=%u toRh=%s fromRh=%s chamberF=%s chipC=%s pump=%u heat=%u fan=%u",
+                  "autoRecharge=%u engineHeat=%u engineHeatOn=%u toRh=%s fromRh=%s chamberF=%s chipC=%s pump=%u heat=%u fan=%u",
                   modeName(status.mode),
                   (status.flags & LINK_FLAG_RUNNING) ? 1 : 0,
                   (status.flags & LINK_FLAG_RELAYS) ? 1 : 0,
@@ -111,6 +113,8 @@ static void onReceive(const uint8_t *mac, const uint8_t *data, int len) {
                   (status.flags & LINK_FLAG_CHAMBER) ? 1 : 0,
                   (status.flags2 & (LINK_FLAG_VALVE >> 8)) ? 1 : 0,
                   (status.flags2 & (LINK_FLAG_AUTO_RECHARGE >> 8)) ? 1 : 0,
+                  (status.flags2 & (LINK_FLAG_ENGINE_HEAT >> 8)) ? 1 : 0,
+                  (status.flags2 & (LINK_FLAG_ENGINE_HEAT_ON >> 8)) ? 1 : 0,
                   toRh, fromRh, chamberF, chipC,
                   (status.flags & LINK_FLAG_PUMP) ? 1 : 0,
                   (status.flags & LINK_FLAG_HEATER) ? 1 : 0,
@@ -124,6 +128,8 @@ static uint8_t commandCode(const char *name) {
     if (strcmp(name, "AUTO") == 0) return REMOTE_DRYER_AUTO;
     if (strcmp(name, "RECHARGE") == 0) return REMOTE_RECHARGE;
     if (strcmp(name, "STOP") == 0) return REMOTE_STOP;
+    if (strcmp(name, "HEATON") == 0) return REMOTE_ENGINE_HEAT_ON;
+    if (strcmp(name, "HEATOFF") == 0) return REMOTE_ENGINE_HEAT_OFF;
     return 0;
 }
 

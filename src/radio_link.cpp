@@ -12,6 +12,7 @@
    - STOP is accepted from any sender: stopping is always the safe direction. */
 
 #include "radio_link.h"
+#include "engine_heat.h"
 #include "config.h"
 #include "link_packet.h"
 #include "relay.h"
@@ -116,6 +117,8 @@ static void buildStatus(LinkStatus &status) {
     const bool autoRecharge = stateMachine.isRunning() ? stateMachine.autoRechargeArmed()
                                                        : stateMachine.config.allowAutoRecharge;
     if (autoRecharge) status.flags2 |= LINK_FLAG_AUTO_RECHARGE >> 8;
+    if (engineHeatActive()) status.flags2 |= LINK_FLAG_ENGINE_HEAT >> 8;
+    if (engineHeatOutputOn()) status.flags2 |= LINK_FLAG_ENGINE_HEAT_ON >> 8;
     status.toRhCenti = (status.flags & LINK_FLAG_TO) ? (int16_t)(sensors.toEngineRH * 100.0f) : -1;
     status.fromRhCenti = (status.flags & LINK_FLAG_FROM) ? (int16_t)(sensors.fromEngineRH * 100.0f) : -1;
     if (status.flags & LINK_FLAG_CHAMBER) {
@@ -168,7 +171,21 @@ static void applyCommand(const LinkCommand &command, bool fromBridge, const uint
         default: break;
     }
 
-    if (mapped == Command::STOP_REMOTE) {
+    if (command.command == REMOTE_ENGINE_HEAT_OFF) {
+        const bool was = engineHeatActive();
+        engineHeatStop(true);
+        ack.accepted = 1;
+        copyText(ack.text, sizeof(ack.text), was ? "Engine Heat stopped." : "Engine Heat was not running.");
+        if (!fromBridge) return;  // no reply to an unknown sender
+    } else if (command.command == REMOTE_ENGINE_HEAT_ON) {
+        if (!relay.isReady()) {
+            copyText(ack.text, sizeof(ack.text), "Relay board is not connected. Start refused.");
+        } else {
+            const char* block = engineHeatStartSaved();
+            ack.accepted = block == nullptr ? 1 : 0;
+            copyText(ack.text, sizeof(ack.text), block == nullptr ? "Engine Heat started with the saved settings." : block);
+        }
+    } else if (mapped == Command::STOP_REMOTE) {
         const bool wasRunning = stateMachine.isRunning();
         const bool recharge = stateMachine.mode() == SystemMode::RECHARGE;
         stateMachine.command(Command::STOP_REMOTE);

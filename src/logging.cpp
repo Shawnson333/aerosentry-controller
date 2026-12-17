@@ -20,12 +20,20 @@
 
 #include "logging.h"
 #include "system_clock.h"
+#include "sd_log.h"
 
 Logger::Logger() : _ready(false), _recent{}, _recentCount(0), _recentNext(0) {}
 
 bool Logger::begin() {
+#ifdef AEROSENTRY_BOARD_8DI8RO
+    // 8DI-8RO (2026-12-16): the writer task looks for the card in the background; the logger is "ready" without one.
+    sdLogBegin();
+    _ready = true;
+    return true;
+#else
     _ready = false;  // Disabled — no SD.begin() call.
     return false;
+#endif
 }
 
 void Logger::logRunning(uint32_t seconds, SystemMode mode,
@@ -39,8 +47,9 @@ void Logger::logRunning(uint32_t seconds, SystemMode mode,
 }
 
 void Logger::logModeChange(SystemMode oldMode, SystemMode newMode) {
-    (void)oldMode; (void)newMode;
+    (void)oldMode;
     if (!_ready) return;
+    sdLogRunChange(newMode);  // a new run file on a start, back to the idle file on the end
 }
 
 void Logger::logStop(uint8_t code, const char* name, SystemMode mode, const char* message) {

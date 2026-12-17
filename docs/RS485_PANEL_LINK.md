@@ -53,11 +53,11 @@ Panel -> controller:
 Controller -> panel:
 | Type | Payload |
 |---|---|
-| STATUS (reply to every request) | Built: flags (running, pump, heater, fan, valves, lock, purge recent, To/From/chip valid, auto recharge setting, version bad), mode, settings echo, To/From RH (smoothed, centi), chip C x10, RTC epoch, clock text, status text (79 chars), newest event id, last command id + result + 79-char refusal reason. Version 2 (2026-12-10): ambient RH and temperature, chamber F, vent 0.1 Pa, each with a valid flag (8DI-8RO; never valid on the 4.3 single board) |
+| STATUS (reply to every request) | Built: flags (running, pump, heater, fan, valves, lock, purge recent, To/From/chip valid, auto recharge setting, version bad), mode, settings echo, To/From RH (smoothed, centi), chip C x10, RTC epoch, clock text, status text (79 chars), newest event id, last command id + result + 79-char refusal reason. Version 2 (2026-12-10): ambient RH and temperature, chamber F, vent 0.1 Pa, each with a valid flag (8DI-8RO; never valid on the 4.3 single board). Version 3 (2026-12-16): Engine Heat state, saved settings, time left and a text line; new request frame PANEL_ENGINE_HEAT (6): start with settings, or stop |
 | DIAG (only when the panel asks, Admin screen open) | probe state text, vent baseline / last step / pulse counts, relay port, recent 3 stops, loop max ms, firmware version |
 | EVENT (stop message) | event id, text (359 chars). Repeated in replies until the panel reports that event id as seen, so a stop message is never lost |
 
-Sizes (built): STATUS 215 bytes (version 2), EVENT 362, DIAG 709 (max payload 768). `PANEL_LINK_VERSION` 2 since 2026-12-10: the controller and the panel must be flashed together. One STATUS per request, then at most one EVENT (while one is unseen) or one DIAG (when asked, at most every `PANEL_DIAG_INTERVAL_MS`).
+Sizes (built): STATUS 215 bytes (version 2; about 290 with version 3), EVENT 362, DIAG 709 (max payload 768). `PANEL_LINK_VERSION` 3 since 2026-12-16 (2 since 2026-12-10): the controller and the panel must be flashed together. One STATUS per request, then at most one EVENT (while one is unseen) or one DIAG (when asked, at most every `PANEL_DIAG_INTERVAL_MS`).
 
 ## 6. Commands, retries, STOP
 - Each command has a command id (panel counter). The panel resends it on every poll until a STATUS shows that id

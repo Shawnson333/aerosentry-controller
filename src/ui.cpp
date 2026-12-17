@@ -26,6 +26,8 @@ void uiService() {
         uiUpdateStatus(st.statusText);
         uiUpdateSensors(st.toShownRH, st.fromShownRH, st.toShownOk, st.fromShownOk);
         uiUpdateExtras(st);
+        uiUpdateEngineHeatButton(st);
+        uiUpdateEngineHeatPage();
         uiUpdateOutputs(st.pumpOn, st.heaterOn, st.fanOn, st.valveOpen, st.chipC);
         if (uiAdminVisible()) uiUpdateAdmin();
         if (uiRelayTestVisible()) uiUpdateRelayTest();

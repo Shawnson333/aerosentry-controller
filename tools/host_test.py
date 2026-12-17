@@ -22,6 +22,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SOURCES = [
     "src/statemachine.cpp",
+    "src/engine_heat.cpp",
+    "src/sd_log.cpp",
     "src/sensors.cpp",
     "src/espnow_rx.cpp",
     "src/sensor_ready.cpp",
@@ -39,6 +41,9 @@ SOURCES = [
 # I2C sensors, TCA9554 relays, PCF85063 RTC and RO6 panel power, against register-level fakes.
 SOURCES_8DI8RO = [
     "src/statemachine.cpp",
+    "src/engine_heat.cpp",
+    "src/sd_log.cpp",
+    "test/host/fakes_sd.cpp",
     "src/sensors_i2c.cpp",
     "src/sensor_ready.cpp",
     "src/espnow_rx.cpp",

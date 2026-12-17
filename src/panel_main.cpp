@@ -39,6 +39,8 @@ void panelDiag(PanelDiag& out) { client.diag(out); }
 const char* panelTakeStopMessage() { return client.takeStopMessage(); }
 void panelStart(Command cmd, PanelResultFn onResult) { client.start(cmd, onResult); }
 void panelStop() { client.stop(); }
+void panelEngineHeatStart(const EngineHeatSettings& settings, PanelResultFn onResult) { client.engineHeatStart(settings, onResult); }
+void panelEngineHeatStop() { client.engineHeatStop(); }
 void panelSetConfig(const ModeConfig& config) { client.setConfig(config); }
 void panelEndCycle() { client.endCycle(); }
 void panelForceCooldown() { client.forceCooldown(); }

@@ -16,6 +16,8 @@
 #define REMOTE_DRYER_AUTO   3
 #define REMOTE_RECHARGE     4
 #define REMOTE_STOP         5
+#define REMOTE_ENGINE_HEAT_ON  6   // 2026-12-16: starts Engine Heat with the settings saved at the unit
+#define REMOTE_ENGINE_HEAT_OFF 7   // stops Engine Heat only; REMOTE_STOP stops the cycles only
 
 #define LINK_FLAG_PUMP     0x01
 #define LINK_FLAG_HEATER   0x02
@@ -27,6 +29,8 @@
 #define LINK_FLAG_RELAYS   0x80
 #define LINK_FLAG_VALVE    0x100
 #define LINK_FLAG_AUTO_RECHARGE 0x200
+#define LINK_FLAG_ENGINE_HEAT   0x400  // Engine Heat is running (flags2 bit 2)
+#define LINK_FLAG_ENGINE_HEAT_ON 0x800 // ...and RO7 is on (flags2 bit 3)
 
 struct __attribute__((packed)) LinkCommand {
     uint8_t magic;

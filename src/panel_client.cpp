@@ -179,6 +179,12 @@ void PanelClient::applyStatus(const PanelStatusMsg& m) {
         _status.config.dryerTargetRH = m.targetRH;
         _status.config.allowAutoRecharge = (m.flags & PANEL_ST_AUTO_RECHARGE) != 0;
     }
+    _status.engineHeat = (EngineHeatKind)m.ehKind;
+    _status.engineHeatOutput = m.ehOutput != 0;
+    _status.engineHeatIndefinite = m.ehIndefinite != 0;
+    _status.engineHeatRemainingS = m.ehRemainingS;
+    _status.engineHeatSettings = {m.ehSetKind, m.ehSetHours, m.ehSetDays, m.ehSetIndefinite, m.ehSetBelowF};
+    panelLinkCopyText(_status.engineHeatText, sizeof(_status.engineHeatText), m.ehText);
     panelLinkCopyText(_status.clockText, sizeof(_status.clockText), m.clockText);
     panelLinkCopyText(_status.statusText, sizeof(_status.statusText), m.statusText);
     refreshStatus();
@@ -245,6 +251,23 @@ void PanelClient::start(Command cmd, PanelResultFn onResult) {
     }
     PanelStartMsg m = {newId(), code};
     enqueue(PANEL_START, &m, sizeof(m), onResult, true);
+}
+
+void PanelClient::engineHeatStart(const EngineHeatSettings& s, PanelResultFn onResult) {
+    const char* refuse = !linkUp() ? "No link to the controller." : (_versionBad ? VERSION_BAD : nullptr);
+    if (refuse != nullptr) {
+        if (onResult != nullptr) onResult(false, refuse);
+        return;
+    }
+    PanelEngineHeatMsg m = {newId(), PANEL_EH_START, s.kind, s.holdHours, s.days, s.indefinite, s.belowF};
+    enqueue(PANEL_ENGINE_HEAT, &m, sizeof(m), onResult, false);
+}
+
+void PanelClient::engineHeatStop() {
+    PanelEngineHeatMsg m = {};
+    m.cmdId = newId();
+    m.action = PANEL_EH_STOP;
+    enqueue(PANEL_ENGINE_HEAT, &m, sizeof(m), nullptr, false);
 }
 
 void PanelClient::stop() {

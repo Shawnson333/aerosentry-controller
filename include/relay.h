@@ -9,7 +9,7 @@
    RELAY DRIVER — TCA9554 on the 8DI-8RO (src/relay_tca9554.cpp)
    RO1 pump, RO2 heater, RO3 fan, RO4/RO5 the two valves (setChannel), RO6
    panel power on its NC contact (setPanelPowerCut, src/panel_power.cpp only),
-   RO7/RO8 AUX, never driven. Map: include/board_8di8ro.h.
+   RO7 Engine Heat (src/engine_heat.cpp), RO8 AUX never driven. Map: include/board_8di8ro.h.
    ======================================================================== */
 
 class RelayDriver {

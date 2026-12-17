@@ -626,6 +626,19 @@ static void testPurgeOpensFromValveOnly() {
     EXPECT(!bit(hostRelayPort0(), RELAY_BIT_VALVE_TO), "To valve energized after Stop");
 }
 
+static void testPurgeMaxTime() {
+    reset("Purge ends at its 1 h maximum: S25, outputs off, valves closed");
+    Plant p;
+    runFor(p, 5000);
+    EXPECT(stateMachine.command(Command::START_PURGE), "purge start refused");
+    runFor(p, PURGE_MAX_MS - 60000UL, 100);
+    EXPECT(!idle(), "purge ended before its maximum");
+    EXPECT(runUntil(p, idle, 120000, 100), "purge still running after its maximum");
+    EXPECT(logHas("Stop: S25 PURGE_MAX_TIME"), "no S25 stop");
+    EXPECT(!pumpRelay(), "pump still on after S25");
+    EXPECT(!bit(hostRelayPort0(), RELAY_BIT_VALVE_FROM), "From valve still energized after S25");
+}
+
 static void testFailureDuringSafetyCheck() {
     reset("Node silent during the safety check: stops S04 at once (already cooled)");
     Plant p; p.model = dryingModel;
@@ -857,6 +870,7 @@ static void testSoakAndPumpStages() {
     EXPECT(stage4 >= 39000 && stage4 <= 44000, "hour 4 period %lu ms", (unsigned long)stage4);
     EXPECT(stage5 >= 39000 && stage5 <= 44000, "hour 5 period %lu ms (the last stage holds)", (unsigned long)stage5);
     EXPECT(logHas("Recharge cycle 1:") && logHas("kPa") , "no per-cycle record");
+    EXPECT(logHas("dKpa peak") && logHas("From air"), "no differential or From air temperature in the record");
     EXPECT(!logHas("NO FLOW") && !logHas("BLOCKED"), "a pulse failed the vent check");
 }
 
@@ -1969,6 +1983,7 @@ int main(int argc, char** argv) {
     testAutoRechargeBlocked();
     testRemoteStop();
     testPurgeOpensFromValveOnly();
+    testPurgeMaxTime();
     testFailureDuringSafetyCheck();
     testMaxRunTime();
     testFlakyPressure();

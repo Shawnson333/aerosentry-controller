@@ -22,12 +22,16 @@ static lv_obj_t* extrasLabel = nullptr;  // ambient, chamber, vent (8DI-8RO, lin
 static lv_obj_t* btnPurge = nullptr;
 static lv_obj_t* btnDryer = nullptr;
 static lv_obj_t* btnRecharge = nullptr;
+static lv_obj_t* btnEngineHeat = nullptr;
+static lv_obj_t* btnEngineHeatLabel = nullptr;
 static lv_obj_t* btnStop = nullptr;
+static int16_t cycleW = 180, cycleGap = 16, cycleX0 = 0;  // four buttons in one row
 
 static void cbPurge(lv_event_t* e);
 static void cbDryer(lv_event_t* e);
 static void cbRecharge(lv_event_t* e);
 static void cbStop(lv_event_t* e);
+static void cbEngineHeat(lv_event_t* e);
 static void cbDateTime(lv_event_t* e);
 static void cbTitle(lv_event_t* e);
 
@@ -119,8 +123,11 @@ void uiShowMain() {
         lv_obj_set_style_text_font(extrasLabel, &lv_font_montserrat_20, 0);
         lv_obj_add_flag(extrasLabel, LV_OBJ_FLAG_HIDDEN);
 
-        int16_t btnW = 230, btnH = 100, gap = 20;
-        int16_t startX = (DISPLAY_WIDTH - (btnW * 3 + gap * 2)) / 2;
+        // Four buttons in one row (2026-12-16): Engine Heat stays on screen while a cycle runs and the
+        // Stop button takes the first three places.
+        const int16_t btnW = cycleW, btnH = 100, gap = cycleGap;
+        cycleX0 = (DISPLAY_WIDTH - (btnW * 4 + gap * 3)) / 2;
+        const int16_t startX = cycleX0;
 
         btnPurge = makeButton(mainScreen, startX, 320, btnW, btnH,
                               UI_ACCENT_COLOR, "Purge", cbPurge);
@@ -128,6 +135,10 @@ void uiShowMain() {
                               UI_ACCENT_COLOR, "Dryer", cbDryer);
         btnRecharge = makeButton(mainScreen, startX + (btnW + gap) * 2, 320, btnW, btnH,
                                  UI_ACCENT_COLOR, "Recharge", cbRecharge);
+        btnEngineHeat = makeButton(mainScreen, startX + (btnW + gap) * 3, 320, btnW, btnH,
+                                   UI_ACCENT_COLOR, "Engine\nHeat", cbEngineHeat);
+        btnEngineHeatLabel = lv_obj_get_child(btnEngineHeat, 0);
+        lv_obj_set_style_text_align(btnEngineHeatLabel, LV_TEXT_ALIGN_CENTER, 0);
 
         btnStop = makeButton(mainScreen, startX, 320, btnW * 3 + gap * 2, btnH,
                              UI_WARN_COLOR, "STOP CYCLE", cbStop);
@@ -272,6 +283,22 @@ static void cbRecharge(lv_event_t* e) {
     uiShowChoice(uiRechargeSafetyText(),
                  [](lv_event_t*) { uiHandleStartResult(Command::START_RECHARGE); }, "Start Recharge",
                  [](lv_event_t*) { uiShowMain(); }, "Back");
+}
+
+static void cbEngineHeat(lv_event_t* e) {
+    (void)e;
+    uiShowEngineHeat();
+}
+
+/* The button turns green with "ON" while Engine Heat is running (output on) and shows "waiting" when it is armed
+   but the heater is off (below-temperature mode, warm enough). */
+void uiUpdateEngineHeatButton(const PanelStatus& st) {
+    if (btnEngineHeat == nullptr) return;
+    const bool active = st.engineHeat != EngineHeatKind::OFF;
+    const uint32_t color = !active ? UI_ACCENT_COLOR : (st.engineHeatOutput ? 0x44DD66 : UI_INFO_COLOR);
+    lv_obj_set_style_border_color(btnEngineHeat, lv_color_hex(color), 0);
+    lv_obj_set_style_text_color(btnEngineHeatLabel, lv_color_hex(color), 0);
+    lv_label_set_text(btnEngineHeatLabel, !active ? "Engine\nHeat" : (st.engineHeatOutput ? "Engine Heat\nON" : "Engine Heat\narmed"));
 }
 
 static void cbStop(lv_event_t* e) {

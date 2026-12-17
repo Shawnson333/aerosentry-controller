@@ -71,6 +71,8 @@ enum class StopReason : uint8_t {
     ADMIN_STOP         = 22,  // Admin > End cycle (bench tests only): everything off at once, no cool down
     RELAY_DRIVER_FAULT = 23,  // 8DI-8RO: the TCA9554 did not take or hold the outputs (write or read-back failed twice)
     SENSOR_BUS_FAILED  = 24,  // 8DI-8RO: the sensor bus mux stopped answering (every sensor at once)
+    PURGE_MAX_TIME     = 25,  // A Purge ran PURGE_MAX_MS: normal end, not a fault
+    ENGINE_HEAT_SENSOR_LOST = 26,  // Engine Heat (below-temperature mode) lost the ambient sensor for ENGINE_HEAT_SENSOR_LOSS_MS
 };
 
 /* Stable upper-case name for a stop code, e.g. "VALVE_SUSPECT". */
@@ -117,6 +119,8 @@ public:
     void reportRestart(SystemMode interrupted, const char* cause);
     /* After a planned recovery reset: pick the cycle up where it was (user, 2026-12-15). False = nothing resumed. */
     bool resumeCycle(const ResumeRecord& record);
+    /* A stop-style message for something that is not a cycle (Engine Heat): logged, shown on the panel, mode Idle. */
+    void notice(StopReason reason, const char* detail);
 
     SystemMode mode() const { return _mode; }
     bool isRunning() const { return _mode != SystemMode::IDLE; }

@@ -11,6 +11,7 @@
 #include "system_clock.h"
 #include "run_state.h"
 #include "probe_care.h"
+#include "engine_heat.h"
 #include <math.h>
 
 static float vapourKpa(float rh, float celsius);
@@ -80,6 +81,8 @@ static const StopText STOP_TEXTS[] = {
     /* 22 */ {"ADMIN_STOP",         "Ended from Admin.",                       nullptr},
     /* 23 */ {"RELAY_DRIVER_FAULT", "Relay driver fault.",                     "Outputs may not be what the controller set. Check the controller board; cut the power if a load stays on."},
     /* 24 */ {"SENSOR_BUS_FAILED",  "Sensor bus not responding.",              "Check the sensor bus cable, the mux board and its 3.3 V."},
+    /* 25 */ {"PURGE_MAX_TIME",     "Purge reached its time limit.",           nullptr},
+    /* 26 */ {"ENGINE_HEAT_SENSOR_LOST", "Engine Heat stopped.",             "The ambient sensor was lost. Check the sensor bus and start Engine Heat again."},
 };
 
 static const StopText& stopText(StopReason reason) {
@@ -97,6 +100,14 @@ static void defaultStopDetail(StopReason reason, char* buf, size_t size) {
     switch (reason) {
         case StopReason::USER_REMOTE:
             snprintf(buf, size, "All outputs are off.");
+            break;
+        case StopReason::ENGINE_HEAT_SENSOR_LOST:
+            snprintf(buf, size, "No ambient reading for %lu min. The heater is off.",
+                     (unsigned long)(ENGINE_HEAT_SENSOR_LOSS_MS / 60000UL));
+            break;
+        case StopReason::PURGE_MAX_TIME:
+            snprintf(buf, size, "The purge ran %lu min, its maximum. All outputs are off.",
+                     (unsigned long)(PURGE_MAX_MS / 60000UL));
             break;
         case StopReason::SATURATED:
             snprintf(buf, size, "To-Engine stayed above %.0f%% for %lu s with the pump on.",
@@ -467,6 +478,9 @@ void StateMachine::update() {
     applyOutputs();
 }
 
+static const char* const kEngineHeatBlocksRecharge =
+    "Engine Heat is on. Stop it first: a Recharge and the heater share one 15 A circuit.";
+
 const char* StateMachine::startBlockReason(Command cmd, CommandSource source) const {
     if (cmd == Command::STOP || cmd == Command::STOP_REMOTE || cmd == Command::STOP_ADMIN ||
         cmd == Command::FORCE_COOLDOWN || cmd == Command::NONE) {
@@ -506,12 +520,16 @@ const char* StateMachine::startBlockReason(Command cmd, CommandSource source) co
             }
             break;
         case Command::START_RECHARGE:
+            if (engineHeatActive()) return kEngineHeatBlocksRecharge;
             return rechargeSensorBlockReason();
         default:
             return "Unknown command.";
     }
     // A dryer under the desiccant lock runs a recharge first, so it needs those readings too.
-    if (dryer && beadsWet()) return rechargeSensorBlockReason();
+    if (dryer && beadsWet()) {
+        if (engineHeatActive()) return kEngineHeatBlocksRecharge;
+        return rechargeSensorBlockReason();
+    }
     return nullptr;
 }
 
@@ -560,6 +578,13 @@ void StateMachine::reportRestart(SystemMode interrupted, const char* cause) {
     printStopLine(StopReason::CONTROLLER_RESTART, interrupted, _stopMessage);
     logger.logStop((uint8_t)StopReason::CONTROLLER_RESTART,
                    stopReasonName(StopReason::CONTROLLER_RESTART), interrupted, _stopMessage);
+}
+
+void StateMachine::notice(StopReason reason, const char* detail) {
+    formatStopMessage(_stopText, sizeof(_stopText), reason, SystemMode::IDLE, detail, false);
+    _stopMessage = _stopText;
+    printStopLine(reason, SystemMode::IDLE, _stopMessage);
+    logger.logStop((uint8_t)reason, stopReasonName(reason), SystemMode::IDLE, _stopMessage);
 }
 
 const char* StateMachine::takeStopMessage() {
@@ -719,6 +744,7 @@ void StateMachine::updatePurge() {
         systemClockSavePurge();
         Serial.printf("Purge qualified after %lu seconds\n", (unsigned long)(PURGE_QUALIFY_MS / 1000UL));
     }
+    if (millis() - _modeStartTime >= PURGE_MAX_MS) stopWith(StopReason::PURGE_MAX_TIME);
 }
 
 void StateMachine::updateManual() {
@@ -1659,7 +1685,9 @@ void StateMachine::cycleTrack() {
 
 /* One line per pulse (user, 2026-12-15): the pump-off baseline (median of the clean readings in the last 10 s before
    the pulse), the highest and the last reading of the pulse, the same air as RH at the ambient temperature, the incoming
-   air and ambient water, the chamber temperature and the pump stage. Water is in kPa: the same air reads a different
+   air and ambient water, the chamber temperature and the pump stage. 2026-12-16 (logging only): dKpa = outlet minus ambient kPa (peak, and the
+   pump-off base, which is also the no-flow sample) and the From-Engine air temperature (the pre-heated air arriving at the
+   inlet end cap). Water is in kPa: the same air reads a different
    RH at a different temperature. */
 void StateMachine::printCycleRecord(uint32_t pulseMs) {
     float vals[CYCLE_RING];
@@ -1687,9 +1715,12 @@ void StateMachine::printCycleRecord(uint32_t pulseMs) {
     }
     _cycleNo++;
     Serial.printf("Recharge cycle %lu: To base %.3f peak %.3f last %.3f kPa (%u readings) = %.0f%% RH at ambient | "
-                  "From %.3f Amb %.3f kPa | probe %.1f C | chamber %.1f F | off %lu s\n",
+                  "From %.3f Amb %.3f kPa | probe %.1f C | chamber %.1f F | off %lu s | "
+                  "dKpa peak %.3f base %.3f | From air %.1f F\n",
                   (unsigned long)_cycleNo, base, _cyclePeak, _cycleLast, (unsigned)n, rhAtAmbient, fromKpa, ambKpa,
-                  sensors.toEngineTemp, celsiusToFahrenheit(sensors.chamberTemp), (unsigned long)(stageWaitMs() / 1000UL));
+                  sensors.toEngineTemp, celsiusToFahrenheit(sensors.chamberTemp), (unsigned long)(stageWaitMs() / 1000UL),
+                  _cyclePeak - ambKpa, base - ambKpa,
+                  fromEngineReady() ? celsiusToFahrenheit(sensors.fromEngineTemp) : NAN);
     _cyclePeak = NAN;
 }
 
@@ -2048,7 +2079,7 @@ void StateMachine::checkSaturation() {
             if (_autoRechargeArmed) {
                 // An automatic recharge needs the same readings as one started on
                 // the screen. enterMode() does not check them, so check here.
-                const char* block = rechargeSensorBlockReason();
+                const char* block = engineHeatActive() ? "Engine Heat is on." : rechargeSensorBlockReason();
                 if (block == nullptr) {
                     Serial.println(F("Saturation reached - starting automatic recharge"));
                     _rechargeTriggeredByCycle = true;
@@ -2057,7 +2088,7 @@ void StateMachine::checkSaturation() {
                     return;
                 }
                 Serial.printf("Automatic recharge not started: %s\n", block);
-                detail = "Auto Recharge could not start: a recharge sensor is missing.";
+                detail = "Auto Recharge could not start: a recharge sensor is missing or Engine Heat is on.";
             }
         }
         stopWith(StopReason::SATURATED, detail);

@@ -19,6 +19,14 @@ Current state only. Rules live in `.github/copilot-instructions.md` and `.github
 - **Snubbers** were installed on the heater relay 2026-12-15. The next long Recharge is the comparison: before them the sensor bus produced 7-12 dropouts and 15-70 `Wire.cpp` errors an hour,
   about 60% right after a heater relay switch; the bus was lost for good twice (S08 at 3.8 h and 13.9 h hot). Compare dropouts/Wire errors per hour and count mux losses.
 
+## Built 2026-12-16, NOT flashed (see PROJECT_NOTES 2026-12-16)
+- Purge 1 h maximum (S25) is flashed on the controller only. **Engine Heat** (RO7, S26, link version 3, new main-screen row of four buttons and Engine Heat page, remote on/off, Heltec bridge firmware and web page) is built and host-tested but NOT flashed:
+  flash controller, panel (controller AC off, its USB unplugged) and the Heltec together, back up first. The old firmware on the Heltec would make the new bridge script drop every STATUS line.
+- Remote link still not diagnosed (code read, nothing found): capture the controller and the bridge with the Heltec plugged in.
+- Engine Heat to-do on hardware: the heater on RO7 with the 15 A circuit, ambient reading in the enclosure, panel page layout.
+
+- SD logger built (controller TF slot, per-run and per-day files, PROJECT_NOTES 2026-12-16), NOT flashed, no card yet: pins 45/47/48 in SD-MMC 1-bit mode are unverified; flash the controller with a card in and check the E04/E05 lines.
+
 ## Findings to carry (PROJECT_NOTES has the numbers)
 - 13 h hot on the old build: water ratio against ambient 3.1 peak, about 2.0 flat from hour 8; exhaust dew point 17 C to 13 C. User: about 2x is probably as good as this setup gets;
   **3x is the value to keep in mind for a future ratio rule** (Idea 2 not built). From probe reads about 1.4x ambient (chamber moisture diffusing into the end caps); ambient is the reference.

@@ -20,7 +20,7 @@
 #include <stdint.h>
 #include <stddef.h>
 
-#define PANEL_LINK_VERSION      2   // 2 (2026-12-10): STATUS carries ambient, chamber and vent Pa
+#define PANEL_LINK_VERSION      3   // 3 (2026-12-16): STATUS carries Engine Heat, PANEL_ENGINE_HEAT frame. 2 (2026-12-10): STATUS carries ambient, chamber and vent Pa
 #define PANEL_LINK_MAX_PAYLOAD  768
 #define PANEL_LINK_HEADER       6     // version, type, seq, length
 #define PANEL_LINK_MAX_BODY     (PANEL_LINK_HEADER + PANEL_LINK_MAX_PAYLOAD + 2)
@@ -33,6 +33,7 @@ enum PanelFrameType : uint8_t {
     PANEL_START    = 3,
     PANEL_SETTINGS = 4,
     PANEL_ADMIN    = 5,
+    PANEL_ENGINE_HEAT = 6,  // version 3: start or stop Engine Heat
     // Controller -> panel
     PANEL_STATUS   = 20,
     PANEL_EVENT    = 21,
@@ -53,6 +54,11 @@ enum PanelAdminAction : uint8_t {
     PANEL_ADMIN_CLOCK_ADJUST = 4,  // arg: field in bits 0-7, signed delta in bits 8-15
     PANEL_ADMIN_CLOCK_COMMIT = 5,
     PANEL_ADMIN_FORCE_COOLDOWN = 6,  // 2026-12-15: a Recharge goes to cool down, line purge and the safety samples (no version bump: an old controller ignores it)
+};
+
+enum PanelEngineHeatAction : uint8_t {
+    PANEL_EH_START = 1,   // kind, hours, days, indefinite, belowF as in EngineHeatSettings
+    PANEL_EH_STOP  = 2,
 };
 
 #define PANEL_POLL_WANT_DIAG    0x01
@@ -105,6 +111,15 @@ struct PanelAdminMsg {
     uint8_t action;           // PanelAdminAction
     int32_t arg;
 };
+struct PanelEngineHeatMsg {
+    uint16_t cmdId;
+    uint8_t action;           // PanelEngineHeatAction
+    uint8_t kind;             // EngineHeatKind (start)
+    uint8_t holdHours;
+    uint8_t days;
+    uint8_t indefinite;
+    uint8_t belowF;
+};
 struct PanelStatusMsg {
     uint16_t flags;           // PANEL_ST_*
     uint8_t mode;             // SystemMode
@@ -122,6 +137,13 @@ struct PanelStatusMsg {
     char clockText[24];
     char statusText[80];
     char lastReason[80];      // refusal text for lastCmdId
+    // version 3: Engine Heat
+    uint8_t ehKind;           // running EngineHeatKind, 0 = off
+    uint8_t ehOutput;         // RO7 on
+    uint8_t ehSetKind, ehSetHours, ehSetDays, ehSetIndefinite, ehSetBelowF;  // the saved settings
+    uint32_t ehRemainingS;    // 0 with ehIndefinite or off
+    uint8_t ehIndefinite;
+    char ehText[56];
 };
 struct PanelEventMsg {
     uint16_t eventId;

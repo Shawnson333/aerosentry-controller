@@ -23,7 +23,7 @@
 #define SENSOR_SDA_PIN      1    // header pin 23
 #define SENSOR_SCL_PIN      2    // header pin 25
 #define SENSOR_I2C_HZ       100000
-#define MUX_RESET_PIN       21   // header pin 22, active low. May also be the TF card CS (community file, unverified)
+#define MUX_RESET_PIN       21   // header pin 22, active low. The TF card CS is "NC" per the Waveshare wiki (2026-12-16): no conflict
 #define TCA9548A_ADDR       0x70
 #define CH_TO_ENGINE        0    // SHT40
 #define CH_FROM_ENGINE      1    // SHT40
@@ -54,11 +54,11 @@
 #define RELAY_BIT_VALVE_TO      3   // RO4, To-Engine valve
 #define RELAY_BIT_VALVE_FROM    4   // RO5, From-Engine valve
 #define RELAY_BIT_PANEL_POWER   5   // RO6, panel 12 V on the NC contact: on = panel OFF. Only src/panel_power.cpp
-#define RELAY_BIT_AUX_ENGINE    6   // RO7, AUX engine heater: never driven
+#define RELAY_BIT_AUX_ENGINE    6   // RO7, AUX engine heater: Engine Heat only (src/engine_heat.cpp)
 #define RELAY_BIT_AUX_ACCESSORY 7   // RO8, AUX accessory: never driven
-/* What the cycles may drive through setChannel(). RO6 has its own call; RO7 and RO8 none. */
+/* What the cycles may drive through setChannel(). RO6 has its own call; RO8 none. RO7 is Engine Heat (2026-12-16). */
 #define RELAY_ALLOWED_MASK  ((1 << RELAY_BIT_PUMP) | (1 << RELAY_BIT_HEATER) | (1 << RELAY_BIT_FAN) | \
-                             (1 << RELAY_BIT_VALVE_TO) | (1 << RELAY_BIT_VALVE_FROM))
+                             (1 << RELAY_BIT_VALVE_TO) | (1 << RELAY_BIT_VALVE_FROM) | (1 << RELAY_BIT_AUX_ENGINE))
 
 /* --- Sensor bus timing (src/sensors_i2c.cpp; no loop pass waits for a conversion) --- */
 #define SENSOR_PRESSURE_MS      200UL   // vent pressure every 200 ms: about 50 readings in a 10 s pulse

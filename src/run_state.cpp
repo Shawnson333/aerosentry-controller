@@ -101,3 +101,12 @@ bool runStateTakeResume(ResumeRecord& record) {
     record = r;
     return true;
 }
+
+bool runStateLoadEngineHeat(void* data, size_t size) {
+    if (!storeOpen) return false;
+    return runStore.getBytes("eheat", data, size) == size;
+}
+
+void runStateSaveEngineHeat(const void* data, size_t size) {
+    if (storeOpen) runStore.putBytes("eheat", data, size);
+}
