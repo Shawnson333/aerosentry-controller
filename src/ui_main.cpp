@@ -102,14 +102,14 @@ void uiShowMain() {
         lv_obj_align(fromEngineLabel, LV_ALIGN_TOP_LEFT, 20, 12);
         lv_obj_set_style_text_color(fromEngineLabel, lv_color_hex(UI_TEXT_COLOR), 0);
         lv_obj_set_style_text_font(fromEngineLabel, &lv_font_montserrat_28, 0);
-        lv_obj_set_style_text_align(fromEngineLabel, LV_TEXT_ALIGN_LEFT, 0);
+        lv_obj_set_style_text_align(fromEngineLabel, LV_TEXT_ALIGN_CENTER, 0);
 
         toEngineLabel = lv_label_create(mainScreen);
         lv_label_set_text(toEngineLabel, "To Engine\n-- %");
         lv_obj_align(toEngineLabel, LV_ALIGN_TOP_RIGHT, -20, 12);
         lv_obj_set_style_text_color(toEngineLabel, lv_color_hex(UI_TEXT_COLOR), 0);
         lv_obj_set_style_text_font(toEngineLabel, &lv_font_montserrat_28, 0);
-        lv_obj_set_style_text_align(toEngineLabel, LV_TEXT_ALIGN_RIGHT, 0);
+        lv_obj_set_style_text_align(toEngineLabel, LV_TEXT_ALIGN_CENTER, 0);
 
         extrasLabel = lv_label_create(mainScreen);
         lv_label_set_text(extrasLabel, "");
