@@ -60,3 +60,9 @@ For diagnostics propose GET /api/v1/diagnostics returning
 Match panel text and counters, include stop codes, use null for unavailable fields, 404 if unsupported. Keep maintenance local.
 
 Controller backlog with separate authorization: verify both remote dryers unarmed with local preference on, wet-lock refusal and saturation stop, local arming still works, hot Recharge Stop and independent heat off, simultaneous web and phone requests with matching individual replies. Confirm archive v1 exact snapshot sizes, changed revisions and missing files using synthetic fixtures. Neither bridge archive nor automated SD retrieval is assumed available.
+
+### 2026-12-18 • Android Studio Codex • android-app • 2ae706f
+
+JDK 17, SDK 35, Gradle 8.13. Ran testDebugUnitTest, lintDebug and assembleDebug. All 13 tests passed (9 contract tests and 4 Robolectric API 34 tests). Lint had zero errors and one Gradle update warning. Verified the local debug APK signature using apksigner. Build, setup and operating instructions in [Android README](../../android/README.md). Local artifact android/app/build/outputs/apk/debug/app-debug.apk, excluded from Git. HTTP exception limited to the one private host supplied at build time. Default source builds use HTTPS only.
+
+No AVD or system image installed. No phone installation, live bridge operation, equipment contact, captures or controller tests. Unverified items include real transport timing, actual interlocks, OEM document providers, real-device visuals and large archive performance. CSV snapshots limited to 16 MiB each. Android can check the proposed read-only archive on request, with 404 treated as import-only. The PC service and automated SD retrieval remain outstanding. Next step is review of android-app against v1-beta via PR, with controller-side review of the requests above. No merge performed.
