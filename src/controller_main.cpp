@@ -64,9 +64,9 @@ void setup() {
         Serial.println(F("Sensor bus or ESP-NOW NOT ready (see above)"));
     }
     if (logger.begin()) {
-        Serial.println(F("SD logger ready"));
+        Serial.println(F("SD writer task created"));
     } else {
-        Serial.println(F("SD logger disabled"));
+        Serial.println(F("Event: E07 SD_TASK_FAILED - cannot create SD writer task"));
     }
 
     systemClockBegin();

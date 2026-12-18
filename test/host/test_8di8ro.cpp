@@ -729,6 +729,7 @@ int main(int argc, char** argv) {
     testEngineHeatAmbientLost();
     testEngineHeatBlockedInRecharge();
     testEngineHeatFromPanelAndRemote();
+    testSdReadback();
     testSdNoCardThenCard();
     testSdRunFileAndEvents();
     testSdReadingsRows();

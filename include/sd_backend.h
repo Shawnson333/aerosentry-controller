@@ -18,12 +18,13 @@ uint64_t sdbFreeBytes();         // can take seconds on a large card
 /* Open for append, creating the directories on the way. sizeOut = the file size on open (0 = new file). */
 int sdbOpen(const char* path, uint32_t* sizeOut);
 bool sdbWrite(int handle, const uint8_t* data, size_t length);
+bool sdbMatches(const char* path, uint32_t offset, const uint8_t* data, size_t length);
 void sdbFlush(int handle);
 void sdbClose(int handle);
 /* The file in dir whose name sorts first (names start with the date). False when dir is empty or missing. */
 bool sdbOldest(const char* dir, char* nameOut, size_t size);
 bool sdbRemove(const char* path);
 /* Start calling service() about every 100 ms from its own low-priority task (no-op on the host). */
-void sdbStartTask(void (*service)());
+bool sdbStartTask(void (*service)());
 
 #endif  // SD_BACKEND_H

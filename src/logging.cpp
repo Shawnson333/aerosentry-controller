@@ -27,9 +27,8 @@ Logger::Logger() : _ready(false), _recent{}, _recentCount(0), _recentNext(0) {}
 bool Logger::begin() {
 #ifdef AEROSENTRY_BOARD_8DI8RO
     // 8DI-8RO (2026-12-16): the writer task looks for the card in the background; the logger is "ready" without one.
-    sdLogBegin();
-    _ready = true;
-    return true;
+    _ready = sdLogBegin();
+    return _ready;
 #else
     _ready = false;  // Disabled — no SD.begin() call.
     return false;

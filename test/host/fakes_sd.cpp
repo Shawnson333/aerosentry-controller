@@ -10,12 +10,14 @@ std::map<std::string, std::string> hostSdFiles;
 bool hostSdPresent = false;       // a card is in the slot
 bool hostSdFailWrites = false;    // the card accepts the mount but refuses writes
 int64_t hostSdFree = 8000000000LL;
+bool hostSdBadRead = false, hostSdTaskFail = false;
 static bool mountedFlag = false;
 static std::vector<std::string> handles;
 uint32_t hostSdOpens = 0;
 
 void hostSdReset() {
     hostSdFiles.clear();
+    hostSdBadRead = hostSdTaskFail = false;
     hostSdPresent = false;
     hostSdFailWrites = false;
     hostSdFree = 8000000000LL;
@@ -78,4 +80,10 @@ bool sdbRemove(const char* path) {
     return true;
 }
 
-void sdbStartTask(void (*)()) {}
+bool sdbStartTask(void (*)()) { return !hostSdTaskFail; }
+
+bool sdbMatches(const char* path, uint32_t offset, const uint8_t* data, size_t length) {
+    const auto it = hostSdFiles.find(path);
+    return !hostSdBadRead && it != hostSdFiles.end() && offset <= it->second.size() &&
+           it->second.compare(offset, length, (const char*)data, length) == 0;
+}

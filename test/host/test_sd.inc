@@ -25,6 +25,29 @@ static size_t countOf(const std::string& text, const char* needle) {
     return n;
 }
 
+static void testSdReadback() {
+    extern bool hostSdBadRead, hostSdTaskFail;
+    reset("SD logger: task failure, failed readback and verified append after remount");
+    hostSdTaskFail = true;
+    EXPECT(!logger.begin(), "task creation failure hidden");
+    hostSdTaskFail = false;
+    EXPECT(logger.begin(), "writer did not start");
+    Plant8 p;
+    hostSdPresent = hostSdBadRead = true;
+    feed("first append\n");
+    runFor(p, 2000);
+    EXPECT(!sdLogReady() && logHas("Event: E05") && logHas("SD readback FAIL"), "missed failed verification");
+    EXPECT(!logHas("SD readback PASS"), "false readback success");
+    hostSdBadRead = false;
+    feed("next append\n");
+    runFor(p, 35000);
+    feed("still writing\n");
+    runFor(p, 1000);
+    EXPECT(sdLogReady() && logCount("SD readback PASS") == 1, "expected one successful verification");
+    EXPECT(!logHas("offset 0 bytes") && sdFiles("/idle/").find("still writing") != std::string::npos,
+           "wrong append offset or log not reopened");
+}
+
 static void testSdNoCardThenCard() {
     reset("SD logger: no card = one E04 and no files; boot lines wait and land in the idle file when a card arrives");
     Plant8 p;

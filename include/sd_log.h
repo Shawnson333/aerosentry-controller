@@ -19,7 +19,7 @@ enum class SystemMode;
    failed, E06 card full.
    ======================================================================== */
 
-void sdLogBegin();                          // starts the writer task (the card is looked for there, every SD_LOG_REMOUNT_MS)
+bool sdLogBegin();                          // starts the writer task (the card is looked for there, every SD_LOG_REMOUNT_MS)
 void sdLogService();                        // the writer task body; the host sim calls it directly
 void sdLogUpdate();                         // main loop: the readings row, when due
 void sdLogStream(const char* data, size_t length);  // serial tee: raw bytes from the main task only (one producer)

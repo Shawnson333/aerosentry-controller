@@ -78,6 +78,8 @@ static size_t lineLen = 0;
 
 // Writer state (the writer task only).
 static bool mounted = false;
+static bool verifyAppend = false;
+static uint32_t streamOffset = 0;
 static bool blocked = false;
 static bool everTried = false;
 static uint32_t lastMountTryMs = 0;
@@ -210,7 +212,7 @@ static bool writeTo(int& handle, const uint8_t* data, size_t length) {
     if (handle < 0) return false;
     if (!sdbWrite(handle, data, length)) return false;
     bytesWritten += (uint32_t)length;
-    reportedWriteFail = false;
+    if (!verifyAppend) reportedWriteFail = false;
     dirty = true;
     return true;
 }
@@ -254,6 +256,7 @@ static void checkSpace() {
 static bool tryMount() {
     lastMountTryMs = millis();
     everTried = true;
+    Serial.println("SD mount starting");
     if (!sdbMount()) {
         if (!reportedMissing) {
             reportedMissing = true;
@@ -262,6 +265,8 @@ static bool tryMount() {
         return false;
     }
     mounted = true;
+    verifyAppend = true;
+    Serial.println("SD mounted, checking free space");
     reportedMissing = false;
     blocked = false;
     note("SD card ready, %lu MB free", (unsigned long)(sdbFreeBytes() / 1000000ULL));
@@ -272,8 +277,7 @@ static bool tryMount() {
 static void openStream(const char* path) {
     if (hStream >= 0) sdbClose(hStream);
     hStream = -1;
-    uint32_t size = 0;
-    hStream = sdbOpen(path, &size);
+    hStream = sdbOpen(path, &streamOffset);
     if (hStream < 0) {
         streamPath[0] = '\0';
         cardFailed("could not open a log file");
@@ -297,6 +301,31 @@ static void ensureStreamFile() {
     if (hStream < 0 || strcmp(want, streamPath) != 0) openStream(want);
 }
 
+// Once per mount, verify the actual first append, including on an existing daily log.
+static bool writeStream(const uint8_t* data, size_t length) {
+    if (!writeTo(hStream, data, length)) {
+        cardFailed("a write was refused");
+        return false;
+    }
+    if (!verifyAppend) return true;
+    sdbFlush(hStream);
+    sdbClose(hStream);
+    hStream = -1;
+    if (!sdbMatches(streamPath, streamOffset, data, length)) {
+        cardFailed("SD readback FAIL after flush and close");
+        return false;
+    }
+    note("SD readback PASS %s offset %lu bytes %lu", streamPath, (unsigned long)streamOffset, (unsigned long)length);
+    hStream = sdbOpen(streamPath, nullptr);
+    if (hStream < 0) {
+        cardFailed("could not reopen log for append");
+        return false;
+    }
+    verifyAppend = false;
+    reportedWriteFail = false;
+    return true;
+}
+
 static void drainStream() {
     static uint8_t chunk[2048];
     size_t used = 0;
@@ -305,7 +334,7 @@ static void drainStream() {
         if (!streamQueue.pop(slot)) break;
         if (slot.kind == SLOT_RUN_START || slot.kind == SLOT_RUN_END) {
             if (used > 0) {
-                if (!writeTo(hStream, chunk, used)) { cardFailed("a write was refused"); return; }
+                if (!writeStream(chunk, used)) return;
                 used = 0;
             }
             runActive = slot.kind == SLOT_RUN_START;
@@ -315,14 +344,14 @@ static void drainStream() {
         }
         if (blocked) continue;
         if (used + slot.length > sizeof(chunk)) {
-            if (!writeTo(hStream, chunk, used)) { cardFailed("a write was refused"); return; }
+            if (!writeStream(chunk, used)) return;
             used = 0;
         }
         memcpy(chunk + used, slot.text, slot.length);
         used += slot.length;
     }
     if (used > 0 && mounted) {
-        if (!writeTo(hStream, chunk, used)) cardFailed("a write was refused");
+        writeStream(chunk, used);
     }
 }
 
@@ -393,8 +422,8 @@ void sdLogService() {
     }
 }
 
-void sdLogBegin() {
-    sdbStartTask(sdLogService);
+bool sdLogBegin() {
+    return sdbStartTask(sdLogService);
 }
 
 void sdLogResetForTest() {
@@ -402,6 +431,7 @@ void sdLogResetForTest() {
     rowQueue = Queue<SD_LOG_ROW_SLOTS>();
     eventQueue = Queue<SD_LOG_EVENT_SLOTS>();
     lineLen = 0;
+    verifyAppend = false;
     mounted = blocked = everTried = dirty = runActive = reportedMissing = reportedWriteFail = runningNow = false;
     lastMountTryMs = lastSpaceCheckMs = lastFlushMs = lastRowMs = bytesWritten = 0;
     hStream = hRows = hEvents = -1;
@@ -453,7 +483,7 @@ void sdLogUpdate() {
 
 #else  // 4.3 single board: no SD logger
 
-void sdLogBegin() {}
+bool sdLogBegin() { return false; }
 void sdLogService() {}
 void sdLogUpdate() {}
 void sdLogStream(const char*, size_t) {}

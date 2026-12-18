@@ -1508,3 +1508,9 @@ Commits f26ea48..HEAD on v1-beta (local, not pushed). Panel (COM4) AND controlle
 - The `Recharge cycle` line gains: `run N s plateau X dKpa Y | exit C start A end B | est G g | cold fronts N` (plateau = median of the clean readings of the last 20 s of the run; est = 330 L/h free flow x run time x exhaust humidity ratio above ambient: an ESTIMATE, low when the line condenses). Existing fields unchanged.
 - Host: 8DI-8RO sim 208 checks, 0 failures (4 new scenarios: flow lost mid-run S09 within 30 s, blocked mid-run S20, cold front, burn-off and record); 4.3 sim 1007 checks, 0 failures (stage test rewritten to 30/20 then 60/20, limits 8 h). Builds OK.
 - **Not verified on hardware:** the flow through the wrap and bed at 60 s runs, whether a 20 s pause gives a steady pump-off reference (S21 if not), the vent-step size with the wrap, heater-response check S19 with 75% airflow, the exit-air behaviour (cold fronts), pump and tube temperatures, the discharge volume of hot condensate in the first hours.
+
+
+## 2026-12-18: SD writer startup and first append readback
+- Previous setup printed ready even if FreeRTOS refused the task. Mount and the free-space query both ran before the success line. The original silence remains unexplained.
+- Controller reports task creation or E07, then mount progress before checking space. Once per mount, flush and close the first real log append, read at the original file size, compare every appended byte, and reopen for append. USB reports SD readback PASS with path, offset and length. Failed comparison uses E05 and the existing remount path.
+- 8DI-8RO host simulation passed 214 checks including simulated startup failure, readback failure and recovery. Controller build passed. Card verification pending at this commit. No test of power-loss persistence, CSV contents or sustained logging.
