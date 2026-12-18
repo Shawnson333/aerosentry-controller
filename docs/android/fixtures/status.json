@@ -1,0 +1,10 @@
+{
+  "connected": true, "radio": true, "mode": "Idle", "running": false,
+  "relays": true, "valve": false, "autoRecharge": true,
+  "engineHeat": false, "engineHeatOn": false,
+  "toValid": true, "fromValid": true, "chamberValid": true,
+  "toRh": 9.1, "fromRh": 30.2, "chamberF": 70.8, "chipC": 39.9,
+  "pump": false, "heat": false, "fan": false,
+  "lastReply": "No command has been sent.", "accepted": false,
+  "linkNote": "", "ackSeq": 0, "version": 1, "droppedLines": 0
+}

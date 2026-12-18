@@ -13,6 +13,9 @@ Current state only. Rules live in `.github/copilot-instructions.md` and `.github
   - Main screen redone: 2x2 grid (Purge, Dryer / Recharge, Engine Heat), From Engine top left and To Engine top right with the percent centred under the name, no diag or idle sensor-status line; Admin diag toggle removed. User confirmed the layout looks good.
 - **Remote link:** the first Heltec plugged in was the wrong one. The controller hears the bridge (beacons) and the bridge prints STATUS lines with the new keys. The phone page needs `tools/remote_bridge.py` running on the PC (it was started hidden tonight with `python -u tools/remote_bridge.py`; logs `captures/remote_bridge_out.txt`; restart it after a PC restart). Phone URL (Tailscale): http://100.110.107.102:8080/ . The command path (start/stop from the phone) is still untested.
 
+## Android collaboration (2026-12-18)
+- Native app work belongs on android-app under android/ in a separate checkout. See android/START_HERE.md and docs/android/HANDOFF.md for the shared contract and requests. Keep web for computers and iPhones. No SD download API yet. No remote Recharge or remote arming of Auto Recharge, including automatic dryer starts. Only a locally started dryer may arm it from the unit setting.
+
 ## Next test (user) and plan
 - **SD verified at idle 2026-12-18:** Controller 98c5a48 flashed on COM11. Installed 32 GB FAT32 mounted with 31,243 MB free. All 907 bytes appended at offset 4,777,558 in /idle/2026-12-18.log matched after flush, close and reopen (captures/sd-readback-20261218-171137.txt). Idle and Engine Heat off confirmed after boot. No captures running.
 - **SD diagnostics:** E07 for writer task creation failure, USB mount progress and first real log append readback per mount (E05 on failure). Earlier silence unexplained. CSV, run logs, sustained writes and power-loss durability unverified. One idle chamber reading jumped to 36.3 F between readings around 74 F, cause unknown. Check before heating.
