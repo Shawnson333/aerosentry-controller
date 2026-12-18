@@ -1,10 +1,10 @@
 # Android and controller handoff
 
-Updated 2026-12-18. Starter only. No Android code built, no device checks performed for this work. See [the prompt](../../android/START_HERE.md) and [contract](CONTRACT.md).
+Updated 2026-12-18. Native client on android-app. See the latest verification entry below. No live or physical device checks. See [the prompt](../../android/START_HERE.md) and [contract](CONTRACT.md).
 
 | Owner | Branch | Next work |
 | --- | --- | --- |
-| Android Studio Codex | android-app | Create the Gradle project under android/, implement live control, CSV import, graphs, export, sharing and mock archive client. Record gaps here. |
+| Android Studio Codex | android-app | Maintain the native client, retest against approved synthetic contracts and coordinate review. |
 | Controller Codex | v1-beta | Review the proposed archive interface and plan a read-only source of controller CSVs. Preserve the existing web client. Review Purge settings side effects and live status gaps before proposing changes. |
 
 ## Working together
@@ -15,6 +15,48 @@ Append dated entries with owner, branch, commit or PR, behavior delivered, tests
 
 ## Open requests
 
-- No SD download service yet. Controller owner to confirm archive v1, source folder, snapshot consistency and eventual automated transfer. Android owner to start with the synthetic fixtures and file picker.
-- Android owner to map panel functions to supported, read-only, local-only or missing. Request only the missing data or capabilities. No remote Recharge or remote Auto Recharge under any circumstances.
+- No SD download service yet. Controller owner to confirm archive v1, source folder, snapshot consistency and eventual automated transfer. Android uses fixtures and the system file picker.
+- See the panel inventory below. No remote Recharge or remote Auto Recharge under any circumstances.
 - Keep Android and controller test permissions separate. No live operations are authorized by these files.
+
+## 2026-12-18 � Android Studio Codex � android-app from 3bd8929
+
+Bootstrapped Gradle, six-action client, SD importer and archive reader. No live contact. Public API remains unchanged.
+
+Native monitor, offline demo, confirmation, independent stops, Room library, picker, charts and sharing compile with JDK 17 and API 35. See verification below. Only Android code and shared documentation changed.
+
+### Panel inventory and requests to v1-beta
+
+Compared common/panel_link.h (PanelStatusMsg, PanelEventMsg, PanelDiagMsg, PanelAdminAction, PanelSettingsMsg and PanelEngineHeatMsg), common/link_packet.h, Heltec STATUS output, bridge handler and web buttons at 3bd8929.
+
+| Function | Android disposition |
+| --- | --- |
+| Purge, manual and automatic dryer, normal Stop | Supported. Purge and both dryers send all three app choices. Please confirm whether Purge should continue to write them. No independent settings write. |
+| Engine Heat start / stop | Supported using settings saved on the physical unit. Armed and energized are separate. Editing heat settings stays local. |
+| Mode, running, RH and validity, chamber, chip, relays, valve, pump, heater, fan, Engine Heat, Auto Recharge, shared replies | Read only. No panel command IDs used as acknowledgements. Chip validity and actual observation ages missing. |
+| Local Recharge | Show mode and allow normal cycle Stop. No remote start or Auto Recharge write. Panel preference and radio cycle arming have different meanings. |
+| Admin end, forced cool-down, lock clear, probe drying, clock changes, tests and service overrides | Machine only. No requested remote equivalents. |
+| Ambient, vent, wet lock, recent purge, clock, diagnostics, event detail, remaining time and saved choices | Missing live. Request read-only data below. Copied SD records remain separate. |
+
+Proposed additive GET /api/status response fields (synthetic example only, including long poll). Keep absent or null when unavailable. No new POST.
+```json
+{
+  "controllerEpoch":1797588000,"clockText":"2026-12-18 10:00:00",
+  "phase":"Idle","statusText":"Idle","remainingS":null,
+  "beadsWet":false,"purgeRecent":true,"versionBad":false,
+  "ambientValid":true,"ambientRh":35.0,"ambientC":21.0,
+  "ventValid":true,"ventPa":0.1,"chipValid":true,
+  "ageS":{"to":3,"from":3,"ambient":3,"vent":3,"chamber":3,"chip":3,"controller":1},
+  "dryerOnMinutes":3,"dryerOffHours":1,"dryerTargetRH":20,
+  "engineHeatSaved":{"kind":"below","holdHours":1,"days":2,"indefinite":false,"belowF":40},
+  "engineHeatRunning":{"kind":"off","remainingS":0,"indefinite":false,"text":"Off"},
+  "event":{"id":7,"text":"S22 example"}
+}
+```
+Use seconds since observation, controller epoch seconds, RH percent, temperatures in indicated units and vent Pa. Heat kind off, hold or below. Require values to match panel after local edits, independent active/output states, null for invalid readings, correct active vs indefinite countdown, event identity across polls, no change to legacy pages or commands. No packet changes without owner approval.
+
+For diagnostics propose GET /api/v1/diagnostics returning
+`{"firmware":"example","loopMaxMs":12,"goodPulses":1,"badPulses":0,"toProbe":"ok","fromProbe":"ok","chamber":"ok","chip":"ok","relays":"ok","pressure":"ok","pressureRef":"ok","purge":"recent","stops":"S22 example"}`.
+Match panel text and counters, include stop codes, use null for unavailable fields, 404 if unsupported. Keep maintenance local.
+
+Controller backlog with separate authorization: verify both remote dryers unarmed with local preference on, wet-lock refusal and saturation stop, local arming still works, hot Recharge Stop and independent heat off, simultaneous web and phone requests with matching individual replies. Confirm archive v1 exact snapshot sizes, changed revisions and missing files using synthetic fixtures. Neither bridge archive nor automated SD retrieval is assumed available.

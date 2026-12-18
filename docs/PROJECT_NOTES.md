@@ -1516,3 +1516,7 @@ Commits f26ea48..HEAD on v1-beta (local, not pushed). Panel (COM4) AND controlle
 - 8DI-8RO host simulation passed 214 checks including simulated startup failure, readback failure and recovery. Controller build passed. Card verification pending at this commit. No test of power-loss persistence, CSV contents or sustained logging.
 - Flashed controller 98c5a48 (flash-controller-2026-12-18) only after idle and MAC checks. 4.3 simulation also passed 1007 checks. The capture script reset pulse did not restart the board (captures/sd-readback-20261218-171035.txt). One idle chamber sample at 17:10:54 was 36.3 F between 74.0 and 75.0 F. Cause unknown.
 - Bootloader reset and completed capture captures/sd-readback-20261218-171137.txt confirmed mount, 31243 MB free and SD readback PASS /idle/2026-12-18.log offset 4777558 bytes 907. Bridge reported Idle and Engine Heat off afterward. Earlier silence unexplained.
+
+## 2026-12-18 • Android Studio Codex • android-app
+
+Added the native Android companion in android/ with six restricted commands, private bridge status, synthetic demo and local Room history. The app cannot request Recharge or send Auto Recharge settings. Only controller enforcement can guarantee actual interlocks. No changes to firmware, controller, bridge, panel, Heltec or web. Android-only fixture and Robolectric checks, no physical tests, captures, ports, installations or live bridge requests. See docs/android/HANDOFF.md for coverage and limitations.
