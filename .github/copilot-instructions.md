@@ -1,8 +1,13 @@
 # AeroSentry Controller
 ESP32-S3 Arduino/PlatformIO controller for a hangar engine dehumidifier (mains heater, pump, two valves). A wrong change can overheat the heater or push wet air into an engine. Code wins over docs. Start with `NEXT_SESSION.md` (current state, boards, MACs).
 
+## Shared handoff (Copilot, Codex and Claude)
+- On starting or resuming after a switch, read `NEXT_SESSION.md`, then these rules. Check `git status --short --branch` and HEAD; preserve work in progress. Do not assume another chat's permissions or current hardware state.
+- Before a switch or after material progress, update `NEXT_SESSION.md` in place: what changed, what is actually flashed or verified, outstanding work, and any active captures (path, PID, board). Keep history in `docs/PROJECT_NOTES.md`. Do not duplicate the rulebook in agent entry files.
+
 ## Stop and ask
-- Never flash, upload, or start/stop a bench test unless told. Pin `--upload-port`; confirm the board by USB serial number (= MAC, listed in `NEXT_SESSION.md`). No firmware backups (user, 2026-12-16): before each flash commit, push and tag the tree (`flash-<board>-<date>`); the image rebuilds from git.
+- Never flash, upload, reset a board or start/stop a test unless explicitly told. Pin `--upload-port`; confirm the board by USB serial number (= MAC, listed in `NEXT_SESSION.md`). No firmware backups: before each flash commit, push and tag the tree (`flash-<board>-<date>`). Before a panel flash confirm controller AC is off AND controller USB is unplugged.
+- Only start a capture when told: use `tools/capture_serial_stamped.py` via hidden PowerShell `Start-Process`. Read the file only when separately authorized. Never kill a process by matching command lines or names; use only a verified PID.
 - No change to a safety value, thermal limit, relay map, pin or packet layout without the user's decision. Say plainly what is unverified; never present a guess as fact.
 - Capture serial logs, never poll them. Keep replies short. Every failure gets its own stop code (`docs/ERROR_CODES.md`), never renumbered.
 - Do not refactor and change behavior in one commit. After a behavior change add a dated section to `docs/PROJECT_NOTES.md`: what changed, what was not verified.
@@ -11,7 +16,7 @@ ESP32-S3 Arduino/PlatformIO controller for a hangar engine dehumidifier (mains h
 - Fast: `& $py tools/host_test.py [--only <title>]` after any logic change; add a scenario in `test/host/test_controller.cpp`.
 - Tools: `& $py tools/test_tools.py` after changing anything in `tools/` (no board, no port).
 - Builds: `& $pio run` (controller), `-d nodes/heltec-sensor`, `-d nodes/heltec-radio`, `-d bringup/8di8ro`.
-- Path-scoped rules load from `.github/instructions/`: safety, hardware, ui, tools.
+- Before editing, follow all `.github/instructions/*.instructions.md` files whose `applyTo` matches the target. If not automatically loaded, check the patterns and read matching files manually (safety, hardware, ui, tools).
 
 ## Working Budget
 - Do not scan the whole repo. Start with search (symbol/filename/grep), then read only the matched section.
