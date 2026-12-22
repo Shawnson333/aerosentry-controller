@@ -736,6 +736,7 @@ static void testEngineHeatFromPanelAndRemote() {
     EXPECT(!engineRelay() && !engineHeatActive(), "remote off did not end it");
 }
 
+#include "test_sim7080.inc"
 #include "test_sd.inc"
 #include "test_runs.inc"
 
@@ -766,6 +767,7 @@ int main(int argc, char** argv) {
     testEngineHeatAmbientLost();
     testEngineHeatBlockedInRecharge();
     testEngineHeatFromPanelAndRemote();
+    testSim7080();
     testSdReadback();
     testSdNoCardThenCard();
     testSdRunFileAndEvents();

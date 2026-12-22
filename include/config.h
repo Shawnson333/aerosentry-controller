@@ -160,6 +160,13 @@
 #define ENGINE_HEAT_SENSOR_OK_MS     600000UL  // ambient good this long re-arms the one restart
 #define ENGINE_HEAT_RESUME_EPOCH_MIN 1700000000UL  // a clock below this is not set: no timed resume after a power loss
 
+// Optional SIM7080 UART. All deadlines are elapsed millis, including across rollover.
+#define SIM7080_REPLY_MS       3000UL
+#define SIM7080_ACTIVATE_MS   30000UL
+#define SIM7080_RETRY_MS      15000UL
+#define SIM7080_HEALTH_MS     60000UL
+#define SIM7080_BACKOFF_MS   300000UL
+
 /* --- SD logger (8DI-8RO TF slot, src/sd_log.cpp; 2026-12-16) --- */
 #define SD_LOG_SLOT_BYTES         320       // one queued line; longer lines are cut
 #define SD_LOG_STREAM_SLOTS       128       // serial lines waiting for the writer task

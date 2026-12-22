@@ -45,6 +45,14 @@
 #define RS485_RX_PIN        18
 #define RS485_BAUD          115200
 
+#ifdef AEROSENTRY_SIM7080
+// UART2 via the GPIO matrix. Header positions 13 and 15, not the RS485 transceiver.
+#define SIM7080_TX_PIN 43
+#define SIM7080_RX_PIN 44
+#define SIM7080_BAUD 115200
+#define SIM7080_RX_BUDGET 64
+#endif
+
 /* --- Relays: TCA9554 bit 0-7 = RO1-RO8, active high (user map, 2026-12-10) ---
    The chip powers up with output 0xFF and every pin an input (bring-up 2026-12-03):
    output 0x00 is written before the pins become outputs. */

@@ -23,6 +23,30 @@
 #include "serial_tee.h"
 #include "panel_server.h"
 #include "panel_power.h"
+#ifdef AEROSENTRY_SIM7080
+#include "sim7080.h"
+static Sim7080 modem;
+
+static void updateModem() {
+    const uint32_t now = millis();
+    for (unsigned i = 0; i < SIM7080_RX_BUDGET && Serial2.available(); ++i) {
+        const int c = Serial2.read();
+        if (c < 0) break;
+        modem.receive((char)c, now);
+    }
+    // Drain stale replies before sending, and never wait for TX buffer space.
+    if (!Serial2.available() && Serial2.availableForWrite() >= 32) {
+        if (const char* command = modem.next(now)) Serial2.print(command);
+    } else {
+        modem.checkTimeout(now);
+    }
+    static Sim7080::State reported = Sim7080::State::Starting;
+    if (reported != modem.state()) {
+        reported = modem.state();
+        Serial.println(modem.description());
+    }
+}
+#endif
 
 static uint32_t loopMaxMs = 0;  // Slowest loop() pass since boot, for the watchdog margin
 
@@ -91,6 +115,10 @@ void setup() {
     Serial.printf("RS485 panel server on RX %d TX %d, %lu baud\n", RS485_RX_PIN, RS485_TX_PIN,
                   (unsigned long)RS485_BAUD);
 
+#ifdef AEROSENTRY_SIM7080
+    Serial2.begin(SIM7080_BAUD, SERIAL_8N1, SIM7080_RX_PIN, SIM7080_TX_PIN);
+    Serial.println("SIM7080: checking UART2 on RX44 TX43");
+#endif
 #if LOOP_WATCHDOG_ENABLED
     enableLoopWDT();
     Serial.println(F("Loop watchdog on (5 s)"));
@@ -111,6 +139,9 @@ void loop() {
     panelServerUpdate();                    // stop messages, E01
     panelPowerUpdate();                     // RO6 reset, E02
     rs485Read();                            // answer a request that arrived during this pass
+#ifdef AEROSENTRY_SIM7080
+    updateModem();
+#endif
     static uint32_t lastClockSave = 0;
     if (millis() - lastClockSave >= 1000UL) {
         systemClockSave();

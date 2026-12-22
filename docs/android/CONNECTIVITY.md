@@ -10,9 +10,24 @@ The second exchange encoded four synthetic measurements as scaled 16-bit integer
 
 Each session used 808 bytes up and 4,617 down of cellular TCP payload, including 5,089 bytes to complete the TLS handshake. No carrier billing or IP overhead measured. Reconnecting every 15 minutes would spend about 14.7 MB/month on those handshakes alone. Prefer connection reuse and test idle timeouts with Simbase.
 
+## Controller UART bring-up (2026-12-22)
+
+Build environment `controller-8di8ro-sim7080` adds the modem on Serial2 at 115200 8N1 to the normal controller build. USB CDC stays on GPIO19/20 and RS485 stays on 17/18. Use physical header positions, not GPIO numbers, to identify the connectors. Confirm the actual board revision and pin 1 marks with power disconnected.
+
+| Controller expansion header | SIM7080 HAT connector | Purpose |
+| --- | --- | --- |
+| 13 (GPIO43 TX) | H1 pin 5 RXD, equivalent to P1 physical 8 | Controller sends AT commands |
+| 15 (GPIO44 RX) | H1 pin 6 TXD, equivalent to P1 physical 10 | Controller receives replies |
+| 11 (GND) or another free GND | H1 pin 4 GND or P1 physical 6 | Common signal reference |
+| 2 or 4 (5 V), only after confirming current capacity | P1 physical 2 or 4 (5 V) | Optional single power source |
+
+Use one connector per signal. [HAT schematic](https://files.waveshare.com/upload/0/0d/SIM7080X-Cat-M-NB-IoT-HAT-Schematic.pdf) P1 labels are from the Raspberry Pi side. H1 labels are from the modem side. Set the HAT translator to **3.3 V**. Never feed 5 V into H1 VBAT, VCC_UP or a GPIO. HAT USB and P1 share power. Use only one supply. For initial verification use HAT USB power with the controller 5 V lead disconnected, common ground, LTE antenna and manual PWRKEY. Do not assume the controller regulator can supply transmit peaks. No PWR control GPIO assigned. A cold start that requires the button still needs a verified unattended start mechanism. Keep the modem away from mains and relay wiring.
+
+The firmware waits for an identified SIM7080, ready SIM, home or roaming registration and Simbase IPv4 application profile 0. It requests activation only if that context reports inactive, then queries again. No provisioning, PIN entry, carrier changes, IP traffic probes, MQTT or remote controls. Data activation can incur carrier charges. It does not resolve registration denial or switch a modem from NB-IoT to LTE-M. If settings were lost after power removal, check provisioning separately. E08-E13 are modem events only. A data-active line does not prove internet or cloud reachability.
+
 ## Standalone recommendation
 
-The 4.3B panel's GPIO43/44 are already RS485 to the controller. The documented connectors do not establish a spare TTL UART. Evaluate panel Wi-Fi separately. For cellular the owner wants no adapter or additional gateway. The HAT does not speak ESP-NOW and the sensor mux cannot convert I2C to UART. The [8DI-8RO header diagram](https://www.waveshare.com/w/upload/c/cd/900px-ESP32-S3-ETH-8DI-8RO-details-2.jpg) identifies header 13 GPIO43 TX and 15 GPIO44 RX on the relay board. These are candidates only. Its RS485 is on 17/18. Verify physical access, 3.3 V UART levels, boot traffic, HAT 5 V supply capacity and unattended PWRKEY startup/recovery before wiring or assigning pins. Keep modem waits out of the control loop and route authenticated commands through remote-only checks. Avoid requiring Heltec, a laptop or an internet connection for normal local operation. Do not silently expand the bridge MAC allowlist. If combining station Wi-Fi and ESP-NOW on one gateway, account for channel conflicts. Verify unattended cold boot, certificate time, data limits, reconnection with backoff and carrier selection before leaving it unattended. The current manual AT&T selection is a bench setting.
+The 4.3B panel's GPIO43/44 are already RS485 to the controller. The documented connectors do not establish a spare TTL UART. Evaluate panel Wi-Fi separately. For cellular the owner wants no adapter or additional gateway. The HAT does not speak ESP-NOW and the sensor mux cannot convert I2C to UART. The [8DI-8RO header diagram](https://www.waveshare.com/w/upload/c/cd/900px-ESP32-S3-ETH-8DI-8RO-details-2.jpg) identifies header 13 GPIO43 TX and 15 GPIO44 RX on the relay board. These pins are assigned in the opt-in build only. Its RS485 is on 17/18. Verify physical access, 3.3 V UART levels, boot traffic, HAT 5 V supply capacity and unattended PWRKEY startup/recovery before wiring or assigning pins. Keep modem waits out of the control loop and route authenticated commands through remote-only checks. Avoid requiring Heltec, a laptop or an internet connection for normal local operation. Do not silently expand the bridge MAC allowlist. If combining station Wi-Fi and ESP-NOW on one gateway, account for channel conflicts. Verify unattended cold boot, certificate time, data limits, reconnection with backoff and carrier selection before leaving it unattended. The current manual AT&T selection is a bench setting.
 
 ## Private pilot proposal
 

@@ -1520,3 +1520,8 @@ Commits f26ea48..HEAD on v1-beta (local, not pushed). Panel (COM4) AND controlle
 ## 2026-12-22: Engine Heat On and hold until stopped (source only)
 - Shared Run until stopped checkbox with Below temperature. Switching modes clears it. Checking it hides the hour controls for Hold. The existing indefinite field uses 2 for Hold and 1 for Below so legacy timed holds cannot inherit the old hidden checkbox. Packet size and NVS layout unchanged.
 - Provisional unlimited Hold is local-start only and ends on Stop Heat or restart. Recharge interlock unchanged. Controller and panel changes both needed. Host case added for the legacy flag, unlimited Hold, interlock, status, stop, remote start and restart. Not run, built or flashed. Panel appearance and RO7 behavior unverified.
+
+## 2026-12-22: opt-in SIM7080 controller build and Engine Heat verification
+- Checkpoint c13f730 pushed first. Controller-8di8ro-sim7080 uses GPIO43 TX / 44 RX on UART2. Bounded AT state machine with no blocking waits for modem responses. Checks modem identity, SIM, registration and Simbase application profile before requesting activation if needed. No broker or remote actuation. E08-E13 are diagnostic events. Normal controller environment keeps the modem disabled.
+- Host subsets Engine Heat 59 and SIM7080 70 checks passed. Full 8DI-8RO 295 and 4.3 1007 checks passed. Both controller environments, panel-43 and waveshare-esp32-s3-touch-lcd-43 built successfully.
+- No flashing or hardware interaction. Physical wiring, unattended modem startup, 5 V supply capacity, radio coexistence, UI and output behavior remain unverified. See docs/android/CONNECTIVITY.md.

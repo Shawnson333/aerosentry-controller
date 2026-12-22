@@ -65,3 +65,9 @@ next free number.
 | E05 | SD_WRITE_FAILED | First log append failed readback, the card refused a write or a file could not be opened (card pulled, bad or locked card) | Logged once per failure; logging to the card pauses and the card is looked for again every 30 s. Cycles are not affected. | Reseat or replace the card. |
 | E06 | SD_FULL | Free space under `SD_LOG_MIN_FREE_BYTES` and nothing left to delete (the oldest idle logs, then run logs, then daily readings are deleted first) | Logged once; no writes until space returns. Cycles are not affected. | Clear the card. |
 | E07 | SD_TASK_FAILED | FreeRTOS could not create the SD writer task at startup | SD logging is unavailable until restart. Cycles are unaffected. | Check controller heap and task allocation. |
+| E08 | MODEM_NO_REPLY | Modem command timed out or returned an error | Modem retries only. Cycles unaffected. | Check power, PWRKEY and UART. |
+| E09 | MODEM_ID | Unexpected modem identity | Modem retries only. Cycles unaffected. | Check the connected device and CGMM reply. |
+| E10 | SIM_NOT_READY | SIM did not report READY | Modem retries only. Cycles unaffected. | Check SIM seating, activation and PIN. |
+| E11 | LTE_DENIED | LTE registration denied | Modem retries only. Cycles unaffected. | Check carrier coverage and Simbase plan. |
+| E12 | MODEM_PROFILE | Application profile 0 does not match | Modem retries only. Cycles unaffected. | Check the Simbase IPv4 APN. |
+| E13 | MODEM_DATA_DOWN | Modem reset, lost context or failed activation | Modem retries only. Cycles unaffected. | Check registration and data plan. |
