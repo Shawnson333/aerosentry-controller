@@ -1,8 +1,8 @@
 /* ========================================================================
    UI — Engine Heat page (user, 2026-12-16)
-   Two modes: "On and hold" (1-24 h) and "Below temperature" (on below 32-55 F,
+   Two modes: "On and hold" (1-24 h or until stopped) and "Below temperature" (on below 32-55 F,
    for 1-10 days or until stopped). Start sends the settings to the controller,
-   which also saves them for a remote start. While it runs the page shows its
+   which saves the selection. Unlimited hold starts locally. While it runs the page shows its
    state and a Stop button. Stopping a cycle never touches it.
    ======================================================================== */
 
@@ -16,6 +16,7 @@ static lv_obj_t* btnBelow = nullptr;
 static lv_obj_t* holdGroup = nullptr;
 static lv_obj_t* belowGroup = nullptr;
 static lv_obj_t* hoursLabel = nullptr;
+static lv_obj_t* holdNotice = nullptr;
 static lv_obj_t* belowLabel = nullptr;
 static lv_obj_t* daysLabel = nullptr;
 static lv_obj_t* indefCheck = nullptr;
@@ -35,12 +36,16 @@ static void refresh() {
     lv_obj_set_style_text_color(lv_obj_get_child(btnHold, 0), hold ? lv_color_black() : lv_color_hex(UI_TEXT_COLOR), 0);
     lv_obj_set_style_text_color(lv_obj_get_child(btnBelow, 0), hold ? lv_color_hex(UI_TEXT_COLOR) : lv_color_black(), 0);
     if (hold) {
-        lv_obj_clear_flag(holdGroup, LV_OBJ_FLAG_HIDDEN);
+        if (edit.indefinite) lv_obj_add_flag(holdGroup, LV_OBJ_FLAG_HIDDEN);
+        else lv_obj_clear_flag(holdGroup, LV_OBJ_FLAG_HIDDEN);
         lv_obj_add_flag(belowGroup, LV_OBJ_FLAG_HIDDEN);
     } else {
         lv_obj_add_flag(holdGroup, LV_OBJ_FLAG_HIDDEN);
         lv_obj_clear_flag(belowGroup, LV_OBJ_FLAG_HIDDEN);
     }
+    if (hold && edit.indefinite) lv_obj_clear_flag(holdNotice, LV_OBJ_FLAG_HIDDEN);
+    else lv_obj_add_flag(holdNotice, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_pos(indefCheck, 50, hold ? 282 : 322);
     char buf[24];
     snprintf(buf, sizeof(buf), "%d hr", (int)edit.holdHours);
     lv_label_set_text(hoursLabel, buf);
@@ -55,8 +60,14 @@ static void refresh() {
     lv_obj_set_style_bg_color(btnStart, lv_color_hex(running ? UI_WARN_COLOR : UI_ACCENT_COLOR), 0);
 }
 
-static void cbHold(lv_event_t*) { edit.kind = (uint8_t)EngineHeatKind::HOLD; refresh(); }
-static void cbBelow(lv_event_t*) { edit.kind = (uint8_t)EngineHeatKind::BELOW_TEMP; refresh(); }
+static void selectMode(EngineHeatKind kind) {
+    if (edit.kind != (uint8_t)kind) edit.indefinite = 0;
+    edit.kind = (uint8_t)kind;
+    refresh();
+}
+
+static void cbHold(lv_event_t*) { selectMode(EngineHeatKind::HOLD); }
+static void cbBelow(lv_event_t*) { selectMode(EngineHeatKind::BELOW_TEMP); }
 static void cbHoursUp(lv_event_t*) { if (edit.holdHours < ENGINE_HEAT_HOLD_HOURS_MAX) edit.holdHours++; refresh(); }
 static void cbHoursDown(lv_event_t*) { if (edit.holdHours > ENGINE_HEAT_HOLD_HOURS_MIN) edit.holdHours--; refresh(); }
 static void cbBelowUp(lv_event_t*) { if (edit.belowF < ENGINE_HEAT_BELOW_F_MAX) edit.belowF++; refresh(); }
@@ -64,7 +75,8 @@ static void cbBelowDown(lv_event_t*) { if (edit.belowF > ENGINE_HEAT_BELOW_F_MIN
 static void cbDaysUp(lv_event_t*) { if (edit.days < ENGINE_HEAT_DAYS_MAX) edit.days++; refresh(); }
 static void cbDaysDown(lv_event_t*) { if (edit.days > ENGINE_HEAT_DAYS_MIN) edit.days--; refresh(); }
 static void cbIndef(lv_event_t*) {
-    edit.indefinite = (lv_obj_get_state(indefCheck) & LV_STATE_CHECKED) ? 1 : 0;
+    const uint8_t choice = engineHeatUntilChoice(edit.kind);
+    edit.indefinite = (lv_obj_get_state(indefCheck) & LV_STATE_CHECKED) ? choice : 0;
     refresh();
 }
 static void cbBack(lv_event_t*) { uiShowMain(); }
@@ -161,9 +173,13 @@ void uiShowEngineHeat() {
         belowGroup = makeGroup(ehScreen);
         belowLabel = makeRow(belowGroup, 0, "On below:", cbBelowDown, cbBelowUp);
         daysLabel = makeRow(belowGroup, 65, "Run for:", cbDaysDown, cbDaysUp);
-        indefCheck = lv_checkbox_create(belowGroup);
+        holdNotice = lv_label_create(ehScreen);
+        lv_label_set_text(holdNotice, "No timer. Ends on Stop Heat or restart.");
+        lv_obj_set_pos(holdNotice, 50, 222);
+        styleLabel(holdNotice, &lv_font_montserrat_28);
+        indefCheck = lv_checkbox_create(ehScreen);
         lv_checkbox_set_text(indefCheck, "Run until stopped");
-        lv_obj_set_pos(indefCheck, 50, 132);
+        lv_obj_set_ext_click_area(indefCheck, 8);
         styleLabel(indefCheck, &lv_font_montserrat_20);
         lv_obj_add_event_cb(indefCheck, cbIndef, LV_EVENT_VALUE_CHANGED, nullptr);
 
@@ -173,6 +189,8 @@ void uiShowEngineHeat() {
     // The controller keeps the last settings (a remote start uses them): show those, not stale edits.
     edit = panelStatus().engineHeatSettings;
     if (edit.kind != (uint8_t)EngineHeatKind::BELOW_TEMP) edit.kind = (uint8_t)EngineHeatKind::HOLD;
+    const uint8_t choice = engineHeatUntilChoice(edit.kind);
+    if (edit.indefinite != choice) edit.indefinite = 0;
     if (edit.holdHours < ENGINE_HEAT_HOLD_HOURS_MIN || edit.holdHours > ENGINE_HEAT_HOLD_HOURS_MAX) edit.holdHours = 4;
     if (edit.days < ENGINE_HEAT_DAYS_MIN || edit.days > ENGINE_HEAT_DAYS_MAX) edit.days = 1;
     if (edit.belowF < ENGINE_HEAT_BELOW_F_MIN || edit.belowF > ENGINE_HEAT_BELOW_F_MAX) edit.belowF = 40;

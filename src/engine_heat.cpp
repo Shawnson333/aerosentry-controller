@@ -41,10 +41,11 @@ static uint8_t clampU8(uint8_t v, uint8_t lo, uint8_t hi) { return v < lo ? lo :
 static void clampSettings(EngineHeatSettings& s) {
     if (s.kind != (uint8_t)EngineHeatKind::HOLD && s.kind != (uint8_t)EngineHeatKind::BELOW_TEMP) {
         s.kind = (uint8_t)EngineHeatKind::HOLD;
+        s.indefinite = 0;
     }
     s.holdHours = clampU8(s.holdHours, ENGINE_HEAT_HOLD_HOURS_MIN, ENGINE_HEAT_HOLD_HOURS_MAX);
     s.days = clampU8(s.days, ENGINE_HEAT_DAYS_MIN, ENGINE_HEAT_DAYS_MAX);
-    s.indefinite = s.indefinite ? 1 : 0;
+    if (s.indefinite != engineHeatUntilChoice(s.kind)) s.indefinite = 0;
     s.belowF = clampU8(s.belowF, ENGINE_HEAT_BELOW_F_MIN, ENGINE_HEAT_BELOW_F_MAX);
 }
 
@@ -92,8 +93,11 @@ void engineHeatBegin() {
         clampSettings(rec.settings);
     }
     if (activeKind() == EngineHeatKind::OFF) return;
-    // Resume while the window is open. HOLD always has an end; BELOW_TEMP only when it is not indefinite.
-    const bool timed = activeKind() == EngineHeatKind::HOLD || !rec.settings.indefinite;
+    if (activeKind() == EngineHeatKind::HOLD && rec.settings.indefinite) {
+        finish("unlimited hold ended on restart");
+        return;
+    }
+    const bool timed = !rec.settings.indefinite;
     startMs = millis();
     durationMs = 0;
     if (timed) {
@@ -137,13 +141,16 @@ const char* engineHeatStart(const EngineHeatSettings& settingsIn) {
     lostTiming = false;
     okTiming = false;
     uint32_t seconds = 0;
-    if (s.kind == (uint8_t)EngineHeatKind::HOLD) seconds = (uint32_t)s.holdHours * 3600UL;
-    else if (!s.indefinite) seconds = (uint32_t)s.days * 86400UL;
+    if (!s.indefinite) {
+        seconds = s.kind == (uint8_t)EngineHeatKind::HOLD ? (uint32_t)s.holdHours * 3600UL
+                                                         : (uint32_t)s.days * 86400UL;
+    }
     durationMs = seconds * 1000UL;
     rec.endEpoch = (seconds != 0 && clockSet()) ? (uint32_t)systemClockEpoch() + seconds : 0;
     save();
     if (s.kind == (uint8_t)EngineHeatKind::HOLD) {
-        Serial.printf("Engine Heat started: hold %u h\n", (unsigned)s.holdHours);
+        if (s.indefinite) Serial.println("Engine Heat started: hold until stopped");
+        else Serial.printf("Engine Heat started: hold %u h\n", (unsigned)s.holdHours);
     } else if (s.indefinite) {
         Serial.printf("Engine Heat started: on below %u F, no end time\n", (unsigned)s.belowF);
     } else {
@@ -153,7 +160,11 @@ const char* engineHeatStart(const EngineHeatSettings& settingsIn) {
     return nullptr;
 }
 
-const char* engineHeatStartSaved() { return engineHeatStart(rec.settings); }
+const char* engineHeatStartSaved() {
+    if (rec.settings.kind == (uint8_t)EngineHeatKind::HOLD && rec.settings.indefinite)
+        return "Start unlimited hold at the unit.";
+    return engineHeatStart(rec.settings);
+}
 
 void engineHeatStop(bool remote) {
     if (activeKind() == EngineHeatKind::OFF) return;
@@ -217,6 +228,10 @@ void engineHeatUpdate() {
     }
     if (now - lastLogMs >= 600000UL) {
         lastLogMs = now;
+        if (durationMs == 0) {
+            Serial.println(engineHeatStatusText());
+            return;
+        }
         Serial.printf("Engine Heat: %s, output %s, %lu min left\n",
                       activeKind() == EngineHeatKind::HOLD ? "hold" : "below temperature",
                       outputOn ? "ON" : "OFF", (unsigned long)(engineHeatRemainingS() / 60UL));

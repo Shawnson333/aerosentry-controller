@@ -611,6 +611,42 @@ static void testEngineHeatBelowTemp() {
     EXPECT(!engineRelay() && !engineHeatActive(), "remote stop did not end it");
 }
 
+static void testEngineHeatUnlimitedHold() {
+    reset("Engine Heat unlimited hold: legacy checkbox stays timed, explicit hold lasts until Stop Heat");
+    Plant8 p;
+    p.useClient = true;
+    runFor(p, 5000);
+    auto s = heatSettings(EngineHeatKind::HOLD, 1, 1, true, 40);  // old hidden Below checkbox
+    client.engineHeatStart(s, nullptr);
+    runFor(p, 3000);
+    EXPECT(engineRelay() && engineHeatRemainingS() > 3500 && !engineHeatIndefinite(), "legacy hold lost its timer");
+    client.engineHeatStop();
+    runFor(p, 3000);
+    s.indefinite = ENGINE_HEAT_UNTIL_HOLD;
+    client.engineHeatStart(s, nullptr);
+    runFor(p, 3000);
+    EXPECT(engineRelay() && engineHeatIndefinite(), "explicit indefinite hold refused");
+    EXPECT(client.status().engineHeatIndefinite && client.status().engineHeatSettings.indefinite == ENGINE_HEAT_UNTIL_HOLD,
+           "panel did not receive indefinite status and saved choice");
+    EXPECT(strstr(client.status().engineHeatText, "until stopped") != nullptr, "panel missing unlimited status");
+    hostNowMs += 25UL * 3600000UL;
+    engineHeatUpdate();
+    EXPECT(engineRelay() && engineHeatActive(), "hold expired at the timed limit");
+    EXPECT(stateMachine.startBlockReason(Command::START_RECHARGE) != nullptr, "Recharge interlock lost");
+    client.engineHeatStop();
+    runFor(p, 5000);
+    EXPECT(!engineRelay() && !engineHeatActive(), "panel Stop Heat failed");
+    sendHeatRemote(BRIDGE_MAC8, REMOTE_ENGINE_HEAT_ON);
+    runFor(p, 2000);
+    EXPECT(!engineRelay() && !engineHeatActive(), "remote started unlimited hold");
+    EXPECT(engineHeatStart(s) == nullptr, "second local start refused");
+    runFor(p, 2000);
+    EXPECT(engineRelay(), "second hold not on");
+    hostReboot(p);
+    runFor(p, 3000);
+    EXPECT(!engineRelay() && !engineHeatActive(), "unlimited hold resumed on restart");
+}
+
 static void testEngineHeatResume() {
     reset("Engine Heat resumes after a restart inside its window and ends if the window passed while off");
     Plant8 p;
@@ -724,6 +760,7 @@ int main(int argc, char** argv) {
     testValveStuckPa();
     testRechargeCompletes8();
     testEngineHeatHold();
+    testEngineHeatUnlimitedHold();
     testEngineHeatBelowTemp();
     testEngineHeatResume();
     testEngineHeatAmbientLost();

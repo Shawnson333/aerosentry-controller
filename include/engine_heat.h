@@ -8,20 +8,30 @@
    (no temperature feedback, its own thermal protection). 8DI-8RO only; on the
    4.3 single board every call refuses. Independent of the cycle modes: a Stop
    of a Purge, dryer or Recharge does not touch it. Two modes:
-     HOLD        on for holdHours (1-24), then off.
+     HOLD        on for holdHours (1-24) or until stopped.
      BELOW_TEMP  on below belowF (32-55 F), off at belowF + ENGINE_HEAT_HYSTERESIS_F,
                  for days (1-10) or until stopped (indefinite).
    The running state is saved to NVS when it changes, so a restart (power loss
-   or the planned sensor-loss restart) resumes it while its window is open.
+   or the planned sensor-loss restart) resumes an open timed window or an
+   indefinite BELOW_TEMP run. Unlimited HOLD requires a fresh local start.
    ======================================================================== */
 
 enum class EngineHeatKind : uint8_t { OFF = 0, HOLD = 1, BELOW_TEMP = 2 };
+
+// Keep the existing one-byte field. Old panels could send the Below checkbox
+// with HOLD even though HOLD was always timed. Never treat that as consent.
+constexpr uint8_t ENGINE_HEAT_UNTIL_BELOW = 1;
+constexpr uint8_t ENGINE_HEAT_UNTIL_HOLD = 2;
+
+inline uint8_t engineHeatUntilChoice(uint8_t kind) {
+    return kind == (uint8_t)EngineHeatKind::HOLD ? ENGINE_HEAT_UNTIL_HOLD : ENGINE_HEAT_UNTIL_BELOW;
+}
 
 struct EngineHeatSettings {
     uint8_t kind;        // EngineHeatKind chosen last (a remote start uses these)
     uint8_t holdHours;   // 1-24
     uint8_t days;        // 1-10
-    uint8_t indefinite;  // 1 = below-temperature mode runs until stopped
+    uint8_t indefinite;  // 0 = timed, otherwise ENGINE_HEAT_UNTIL_* for this mode
     uint8_t belowF;      // 32-55
 };
 

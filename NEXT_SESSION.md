@@ -1,4 +1,6 @@
-# Where we left off (2026-12-18)
+# Where we left off (2026-12-22)
+
+- Connectivity decision 2026-12-22: standalone, optional Heltec, display Wi-Fi, and SIM7080 directly on relay controller without an adapter. Candidate controller UART GPIO43/44 (header 13/15), unverified. No pin changes or wiring authorized. Check power and unattended startup. See docs/android/CONNECTIVITY.md.
 
 Current state only. Rules live in `.github/copilot-instructions.md` and `.github/instructions/`; history and numbers in `docs/PROJECT_NOTES.md`
 (read only the 2026-12-16 and 2026-12-17 entries unless more is needed). Branch `v1-beta`; check git status and HEAD for local changes. No hardware action is authorized by this handoff.
@@ -12,6 +14,15 @@ Current state only. Rules live in `.github/copilot-instructions.md` and `.github
   - **SD logger** on the controller TF slot: serial tee, `/idle`, `/runs`, `/data` (readings CSV), `/events.csv` (created on a qualifying event), E04 no usable card / E05 write failed / E06 full. The framework's `Wire.cpp` errors may bypass the log capture (unverified).
   - Main screen redone: 2x2 grid (Purge, Dryer / Recharge, Engine Heat), From Engine top left and To Engine top right with the percent centred under the name, no diag or idle sensor-status line; Admin diag toggle removed. User confirmed the layout looks good.
 - **Remote link:** the first Heltec plugged in was the wrong one. The controller hears the bridge (beacons) and the bridge prints STATUS lines with the new keys. The phone page needs `tools/remote_bridge.py` running on the PC (it was started hidden tonight with `python -u tools/remote_bridge.py`; logs `captures/remote_bridge_out.txt`; restart it after a PC restart). Phone URL (Tailscale): http://100.110.107.102:8080/ . The command path (start/stop from the phone) is still untested.
+
+## Pending Engine Heat update (2026-12-22, source only)
+- User confirmed the 42 F armed behavior was correct. On and hold now offers Run until stopped. Existing 1-24 h choice remains. The provisional unlimited hold requires a local start and ends on restart or Stop Heat. Confirm restart and remote preferences. A separate value in the existing indefinite byte prevents old hidden Below flags from enabling unlimited hold. Update both panel and controller together before use. Host scenario added. No tests, builds or flashes yet for this change.
+
+## Connectivity (2026-12-21)
+- Simbase SIM7080, firmware 1951B16SIM7080, USB 1E0E:9205. Installed signed serial driver only. AT COM7, NMEA COM12, Diagnostics COM13. Two unused interfaces unconfigured. SIM ready. Changed NB-IoT only to LTE-M (CMNB=1), IPv4 APN simbase (CGDCONT 1 and CNCFG 0). Auto registration denied, manual AT&T 310410 succeeded on band 12 (roaming). CNACT=0,1 active, DNS and three pings verified 2026-12-21. Left modem connected with manual AT&T selection, COM7 closed. No laptop network routing. Recheck confirmed LTE CAT-M1 and two more DNS-name pings (353/107 ms). User reports US-only Simbase selection and LTE warning contradicted by live data. MQTT and TLS configuration commands available, no broker session. Only panel and HAT detected via USB. Reconnect, carrier fallback, cost and app integration unverified.
+- See docs/android/CONNECTIVITY.md for proposed cellular and panel Wi-Fi options alongside Heltec. PANEL_START is LOCAL and must never carry internet commands. No Wi-Fi join or packet change approved.
+- Laptop probe passed both directions via COM7 LTE-M and public test MQTT over verified TLS 1.3 with synthetic data only. Existing loopback /api/status and web page served, local Recharge rejection confirmed. 5,425 cellular TCP payload bytes per trial. Disconnected after two trials. No real controls or private server deployed. See docs/android/CONNECTIVITY.md.
+- Android branch f15972b reports a debug APK built and host checks passed, no live verification. See android-app:docs/android/HANDOFF.md for pending review.
 
 ## Android collaboration (2026-12-18)
 - Native app work belongs on android-app under android/ in a separate checkout. See android/START_HERE.md and docs/android/HANDOFF.md for the shared contract and requests. Keep web for computers and iPhones. No SD download API yet. No remote Recharge or remote arming of Auto Recharge, including automatic dryer starts. Only a locally started dryer may arm it from the unit setting.
