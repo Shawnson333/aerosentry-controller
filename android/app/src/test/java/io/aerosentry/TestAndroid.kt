@@ -59,17 +59,51 @@ class AndroidTest {
         compose.onNodeWithText("Open offline demo").performScrollTo().performClick()
         compose.onNodeWithText("Automatic dryer").performScrollTo().performClick()
         compose.onNodeWithText("Remote dryers cannot arm", substring = true).assertExists()
-        compose.onNodeWithText("Simulate").performClick()
+        compose.onNodeWithText("On minutes", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("From engine • % RH", substring = true).performScrollTo().performClick()
+        compose.onNodeWithText("25").performClick()
+        compose.onNodeWithText("25% RH", substring = true).assertExists()
+        compose.onNodeWithText("Simulate").performScrollTo().performClick()
         compose.runOnIdle {
+            assertEquals(25, vm.choices.rh)
             assertEquals("Automatic dryer", vm.status?.mode)
             assertEquals(false, vm.status?.armed)
         }
-        compose.onNodeWithText("Stop cycle").performClick()
+        compose.onNodeWithText("Heat off").assertIsNotEnabled()
+        compose.onNodeWithText("Stop cycle").assertIsEnabled().performClick()
         compose.runOnIdle { assertEquals("Idle", vm.status?.mode) }
         compose.onNodeWithText("History").performClick()
         compose.onNode(hasScrollToIndexAction()).performScrollToIndex(2)
         compose.onNodeWithContentDescription("Zoom in").performClick()
         compose.onNodeWithContentDescription("Reset graph").performClick()
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w840dp-h900dp")
+    fun equipmentAndSettingsOnWideScreen() {
+        val vm = Console(app)
+        compose.setContent { Aero(vm) }
+        compose.onNodeWithText("Open offline demo").performScrollTo().performClick()
+        compose.onNodeWithText("Pump").assertDoesNotExist()
+        compose.onNodeWithText("Equipment details").assertDoesNotExist()
+        compose.onNodeWithText("Dryer settings").assertDoesNotExist()
+        compose.onNodeWithText("Ambient RH").assertExists()
+        compose.onNodeWithText("Manual dryer").performScrollTo().performClick()
+        compose.onNodeWithText("On minutes", substring = true).performClick()
+        compose.onNodeWithText("5").performClick()
+        compose.onNodeWithText("Off hours", substring = true).assertExists()
+        compose.onNodeWithText("From engine • % RH", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Cancel").performScrollTo().performClick()
+        compose.runOnIdle { assertEquals(3, vm.choices.minutes) }
+        compose.onNodeWithText("Setup").performClick()
+        compose.onNodeWithText("Equipment details").performScrollTo().performClick()
+        compose.onNodeWithText("Pump").assertExists()
+        compose.onNodeWithText("Stop cycle").assertIsDisplayed()
+        compose.onNodeWithText("Heat off").assertIsDisplayed()
+        compose.onNodeWithText("History").performClick()
+        compose.onNodeWithText("Filters").performClick()
+        compose.onNodeWithText("Inferred cycle", substring = true).assertExists()
+        assertTrue(vm.bridge is Demo)
     }
 
     @Test fun offlineNavigation() {
@@ -78,8 +112,12 @@ class AndroidTest {
         restoration.setContent { Aero(vm) }
         compose.onNodeWithText("Open offline demo").performScrollTo().performClick()
         compose.onNodeWithText("OFFLINE DEMO").assertExists()
-        compose.onNodeWithText("Stop cycle").assertIsEnabled()
-        compose.onNodeWithText("Heat off").assertIsEnabled()
+        compose.onNodeWithText("Stop cycle").assertIsNotEnabled()
+        compose.onNodeWithText("Heat off").assertIsNotEnabled()
+        compose.onNodeWithText("Engine Heat").performScrollTo().performClick()
+        compose.onNodeWithText("Simulate").performClick()
+        compose.onNodeWithText("Heat off").assertIsEnabled().performClick()
+        compose.onNodeWithText("Heat off").assertIsNotEnabled()
         compose.onNodeWithText("History").performClick()
         compose.onNodeWithText("SYNTHETIC SAMPLE").assertExists()
         restoration.emulateSavedInstanceStateRestore()

@@ -51,7 +51,8 @@ data class Snapshot(
     val ready: Boolean?, val armed: Boolean?, val engine: Boolean?, val energized: Boolean?,
     val to: Double?, val from: Double?, val chamber: Double?, val chip: Double?,
     val pump: Boolean?, val heater: Boolean?, val fan: Boolean?, val valve: Boolean?,
-    val note: String, val shared: String
+    val note: String, val shared: String,
+    val ambientC: Double? = null, val ambientRh: Double? = null
 ) {
     fun permits(action: Action, age: Long): Boolean {
         if (!action.start) return true
@@ -75,7 +76,8 @@ fun parseStatus(body: String): Snapshot = with(Json.parseToJsonElement(body).jso
         reading("toRh", "toValid"), reading("fromRh", "fromValid"),
         reading("chamberF", "chamberValid"), reading("chipC"),
         flag("pump"), flag("heat"), flag("fan"), flag("valve"),
-        string("linkNote").orEmpty(), string("lastReply").orEmpty()
+        string("linkNote").orEmpty(), string("lastReply").orEmpty(),
+        reading("ambientC", "ambientValid"), reading("ambientRh", "ambientValid")
     )
 }
 
@@ -134,6 +136,8 @@ class HttpBridge(private val base: HttpUrl) : Bridge {
         suspendCancellableCoroutine { continuation ->
             val request = Request.Builder().url(requireNotNull(base.resolve(path)))
                 .header("Cache-Control", "no-store")
+            // The Python bridge closes HTTP/1.0 sockets after each response.
+            if (!base.isHttps) request.header("Connection", "close")
             if (post != null) request.post(SinglePost(post))
             val call = client.newCall(request.build())
             call.timeout().timeout(if (post != null) 18 else 40, TimeUnit.SECONDS)

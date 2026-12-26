@@ -41,16 +41,17 @@ fun filtered(rows: List<Entry>, window: LongRange, mode: String, cycle: LongRang
         (it.event || mode == "All" || mode == it.mode) }
 
 @Composable
-fun HistoryScreen(vm: Console) {
+fun HistoryScreen(vm: ConsoleUi) {
     val files by vm.files.collectAsStateWithLifecycle()
     val unit = vm.device
     val stored by remember(unit) { vm.rows(unit) }.collectAsStateWithLifecycle(emptyList())
     var sample by rememberSaveable(vm.demo, unit) { mutableStateOf(vm.demo) }
     val context = LocalContext.current
-    val open = rememberLauncherForActivityResult(OpenDocument()) { uri ->
+    val preview = androidx.compose.ui.platform.LocalInspectionMode.current
+    val open = if (preview) null else rememberLauncherForActivityResult(OpenDocument()) { uri ->
         if (uri != null) { sample = false; vm.load(uri) }
     }
-    val save = rememberLauncherForActivityResult(CreateDocument("text/csv"), vm::save)
+    val save = if (preview) null else rememberLauncherForActivityResult(CreateDocument("text/csv"), vm::save)
     LaunchedEffect(vm.sharing) {
         vm.sharing?.let {
             vm.sharing = null
@@ -88,9 +89,13 @@ fun HistoryScreen(vm: Console) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
-            Text("History", style = MaterialTheme.typography.headlineMedium)
-            Caption(if (sample) "SYNTHETIC SAMPLE" else "$unit • SD records • controller wall time")
-            TextButton({ manage = !manage }) { Text(if (manage) "Close files" else "Files, import & devices") }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("History", Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium)
+                if (data.isNotEmpty()) TextButton({ manage = !manage }) {
+                    Text(if (manage) "Close files" else "Files & import")
+                }
+            }
+            Caption(if (sample) "SYNTHETIC SAMPLE" else "$unit · SD records · controller time")
             if (vm.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             if (vm.message.isNotEmpty()) Text(vm.message)
         }
@@ -104,8 +109,8 @@ fun HistoryScreen(vm: Console) {
                 OutlinedButton({ vm.select(edit); sample = false }, enabled = !vm.busy && edit.isNotBlank()) {
                     Text("Use device")
                 }
-                Caption("Assign each machine its own name before importing. Bridge observations are not stored here.")
-                Button({ open.launch(arrayOf("*/*")) }, enabled = !vm.busy && edit.trim() == unit) {
+                Caption("Use a separate name for each machine.")
+                Button({ open?.launch(arrayOf("*/*")) }, enabled = !vm.busy && edit.trim() == unit) {
                     Text("Import SD CSV • $unit")
                 }
                 TextButton({ sample = !sample }) { Text(if (sample) "Show SD records" else "Show synthetic sample") }
@@ -124,7 +129,7 @@ fun HistoryScreen(vm: Console) {
                     }
                     if (original != null) {
                         Caption(original.note)
-                        ExportButtons(vm, original, emptyList(), false) { save.launch("original.csv") }
+                        ExportButtons(vm, original, emptyList(), false) { save?.launch("original.csv") }
                     }
                     TextButton({ erase = true }, enabled = !vm.busy) { Text("Delete device history") }
                 }
@@ -132,17 +137,23 @@ fun HistoryScreen(vm: Console) {
         }
         if (data.isNotEmpty()) {
             item {
-                Panel("${visible.size} records • ${if (sample) "sample" else unit}") {
-                    Pick("Window", period, listOf("1 h", "24 h", "7 d", "All", "Custom")) { period = it }
-                    if (period == "Custom") {
-                        OutlinedTextField(start, { start = it }, label = { Text("From • YYYY-MM-DD HH:mm:ss") })
-                        OutlinedTextField(end, { end = it }, label = { Text("To • YYYY-MM-DD HH:mm:ss") })
-                        if (window.isEmpty()) Text("Check dates and order")
+                Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
+                    Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+                        val summary = listOfNotNull(view, period, mode.takeUnless { events || it == "All" },
+                            cycle.takeUnless { it == "All" }).joinToString(" · ")
+                        Disclosure("Filters", summary) {
+                            Pick("Window", period, listOf("1 h", "24 h", "7 d", "All", "Custom")) { period = it }
+                            if (period == "Custom") {
+                                OutlinedTextField(start, { start = it }, label = { Text("From • YYYY-MM-DD HH:mm:ss") })
+                                OutlinedTextField(end, { end = it }, label = { Text("To • YYYY-MM-DD HH:mm:ss") })
+                                if (window.isEmpty()) Text("Check dates and order")
+                            }
+                            Pick("Mode", mode, modes) { mode = it }
+                            Pick("Inferred cycle", cycle, listOf("All") + inferred.keys) { cycle = it }
+                            Pick("Table", view, listOf("Readings", "Events")) { view = it }
+                            if (events) Caption("Mode only filters readings.")
+                        }
                     }
-                    Pick("Mode", mode, modes) { mode = it }
-                    Pick("Inferred cycle", cycle, listOf("All") + inferred.keys) { cycle = it }
-                    Pick("Table", view, listOf("Readings", "Events")) { view = it }
-                    Caption("Events follow time filters. Mode applies to readings only.")
                 }
             }
             if (!events) item {
@@ -153,12 +164,11 @@ fun HistoryScreen(vm: Console) {
                 }
             }
             item {
-                Panel("${rows.size} $view • filtered CSV") {
-                    Caption("Raw units • full filtered interval, independent of graph zoom")
+                Panel("${rows.size} ${view.lowercase()}") {
+                    Caption("CSV includes the full filtered range in original units.")
                     if (rows.isNotEmpty()) ExportButtons(vm, null, rows, events) {
-                        save.launch("${if (sample) "sample" else "filtered"}-$view.csv")
+                        save?.launch("${if (sample) "sample" else "filtered"}-$view.csv")
                     }
-                    if (!events) Text("Date and time   /   Mode   /   $metric")
                 }
             }
             items(rows) { row ->
@@ -177,7 +187,7 @@ fun HistoryScreen(vm: Console) {
 }
 
 @Composable
-private fun ExportButtons(vm: Console, source: Source?, rows: List<Entry>, events: Boolean, create: () -> Unit) {
+private fun ExportButtons(vm: ConsoleUi, source: Source?, rows: List<Entry>, events: Boolean, create: () -> Unit) {
     Row {
         TextButton({ vm.prepare(source, rows, events, false, create) }, enabled = !vm.busy) { Text("Save CSV") }
         TextButton({ vm.prepare(source, rows, events, true, create) }, enabled = !vm.busy) { Text("Share CSV") }

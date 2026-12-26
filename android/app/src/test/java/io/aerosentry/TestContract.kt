@@ -14,6 +14,51 @@ class ContractTest {
     private val events = fixture("events.csv")
     private fun parse(text: String) = parseCsv("unit", text.toByteArray())
 
+    @Test fun failedLongPollRecoversOnceWithFreshSnapshot() = runBlocking {
+        val requests = mutableListOf<Long?>()
+        val fake = object : Bridge {
+            override suspend fun status(since: Long?): Snapshot {
+                requests.add(since)
+                if (requests.size != 2) throw IOException("closed")
+                return idle.copy(version = 1)
+            }
+            override suspend fun send(action: Action, choices: Choices): String = error("Unexpected POST")
+        }
+        assertEquals(1L, fake.readUpdate(42L).version)
+        assertEquals(listOf(42L, null), requests)
+        assertTrue(runCatching { fake.readUpdate(null) }.exceptionOrNull() is IOException)
+        assertTrue(runCatching { fake.readUpdate(1L) }.exceptionOrNull() is IOException)
+        assertEquals(listOf(42L, null, null, 1L, null), requests)
+    }
+
+    @Test fun ambientRequiresValidLiveReadings() {
+        fun ambient(valid: Boolean, rh: Double) = parseStatus(
+            raw.trimEnd().dropLast(1) + ""","ambientValid":$valid,"ambientC":21.0,"ambientRh":$rh}"""
+        )
+        assertNull(idle.ambientC)
+        assertNull(idle.ambientRh)
+        assertNull(ambient(false, 36.0).ambientC)
+        assertNull(ambient(false, 36.0).ambientRh)
+        assertNull(ambient(true, 101.0).ambientRh)
+        assertEquals(36.0, ambient(true, 36.0).ambientRh)
+        assertEquals(21.0, ambient(true, 36.0).ambientC)
+    }
+
+    @Test fun independentStopsRequireConfirmedInactivityToDisable() {
+        val controls = Controls()
+        val off = idle.copy(linked = true, running = false, engine = false, energized = false)
+        assertFalse(controls.available(Action.Stop, off, 0))
+        assertFalse(controls.available(Action.Off, off, 0))
+        assertTrue(controls.available(Action.Stop, off.copy(running = true), 0))
+        assertTrue(controls.available(Action.Off, off.copy(engine = true), 0))
+        assertTrue(controls.available(Action.Off, off.copy(energized = true), 0))
+        for (action in listOf(Action.Stop, Action.Off)) {
+            assertTrue(controls.available(action, null, 0))
+            assertTrue(controls.available(action, off, 25))
+            assertTrue(controls.available(action, off.copy(linked = false), 0))
+        }
+    }
+
     @Test fun sixBodiesAndLocalPreference() {
         assertEquals(true, idle.armed)
         assertEquals(listOf("purge","manual","auto","heaton","stop","heatoff"), Action.entries.map { it.wire })

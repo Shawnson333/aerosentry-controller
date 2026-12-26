@@ -16,9 +16,25 @@ import kotlinx.coroutines.flow.*
 import java.io.File
 import java.util.UUID
 
-class Demo : Bridge {
-    private var current = Snapshot(1, true, "Idle", false, true, true, false, false,
-        9.1, 30.2, 70.8, 39.9, false, false, false, false, "", "Synthetic readings")
+internal suspend fun Bridge.readUpdate(version: Long?): Snapshot {
+    if (version == null) return status(null)
+    return try {
+        status(version)
+    } catch (_: java.io.IOException) {
+        // Only a failed long poll gets one fresh snapshot. Bound the rate if it keeps failing.
+        delay(1000)
+        status(null)
+    }
+}
+
+class Demo(active: Boolean = false) : Bridge {
+    var current = Snapshot(1, true, "Idle", false, true, true, false, false,
+        9.1, 30.2, 70.8, 39.9, false, false, false, false, "", "Synthetic readings",
+        ambientC = 21.0, ambientRh = 46.2).let {
+        if (active) it.copy(mode = "Manual dryer", running = true, armed = false,
+            engine = true, energized = true, pump = true, valve = true) else it
+    }
+        private set
     override suspend fun status(since: Long?): Snapshot {
         if (since != null) delay(3000)
         return current
@@ -44,8 +60,14 @@ class Controls {
         private set
 
     fun available(action: Action, status: Snapshot?, age: Long) =
-        if (!action.start) action !in pending
-        else pending.isEmpty() && status?.permits(action, age) == true
+        when {
+            action.start -> pending.isEmpty() && status?.permits(action, age) == true
+            action in pending -> false
+            // Keep both stop paths open until a fresh snapshot confirms inactivity.
+            pending.any { it.start } || status?.linked != true || age !in 0..24 -> true
+            action == Action.Stop -> status.running != false
+            else -> status.engine != false || status.energized != false
+        }
 
     suspend fun issue(bridge: Bridge, action: Action, choices: Choices, status: Snapshot?, age: Long) {
         if (!available(action, status, age)) return
@@ -122,7 +144,7 @@ class Console(private val app: Application) : AndroidViewModel(app), ConsoleUi {
             var version: Long? = null
             while (isActive) {
                 try {
-                    val next = connection.status(version)
+                    val next = connection.readUpdate(version)
                     ensureActive()
                     version = next.version
                     received = SystemClock.elapsedRealtime()
@@ -134,7 +156,7 @@ class Console(private val app: Application) : AndroidViewModel(app), ConsoleUi {
                 } catch (e: Exception) {
                     version = null
                     status = null
-                    error = if (e is java.io.IOException) "Cannot reach bridge • check Tailscale"
+                    error = if (e is java.io.IOException) "Cannot reach bridge • retrying in 4 seconds"
                         else "Invalid bridge response • check URL and service"
                     delay(4000)
                 }

@@ -1,7 +1,7 @@
-# Where we left off (2026-12-18)
+# Where we left off (2026-12-26)
 
 Current state only. Rules live in `.github/copilot-instructions.md` and `.github/instructions/`; history and numbers in `docs/PROJECT_NOTES.md`
-(read only the 2026-12-16 and 2026-12-17 entries unless more is needed). Branch `v1-beta`; check git status and HEAD for local changes. No hardware action is authorized by this handoff.
+(read only the 2026-12-16 and 2026-12-17 entries unless more is needed). Android work is on `android-app`. Controller notes refer to `v1-beta`. Check git status and HEAD for local changes. No hardware action is authorized by this handoff.
 
 ## State: all three boards flashed (tags flash-controller-2026-12-18, flash-panel-2026-12-17, flash-heltec-bridge-2026-12-16)
 - **Controller** (env `controller-8di8ro`, COM11, USB serial E8:F6:0A:D7:15:A4), **panel** (env `panel-43`, COM4, 94:A9:90:DF:BB:54), **Heltec bridge** (`nodes/heltec-radio`, COM6, 10:BD:A3:5A:7C:94; the board on COM10, F8:5B:..., is a different Heltec). Link version 3.
@@ -13,8 +13,10 @@ Current state only. Rules live in `.github/copilot-instructions.md` and `.github
   - Main screen redone: 2x2 grid (Purge, Dryer / Recharge, Engine Heat), From Engine top left and To Engine top right with the percent centred under the name, no diag or idle sensor-status line; Admin diag toggle removed. User confirmed the layout looks good.
 - **Remote link:** the first Heltec plugged in was the wrong one. The controller hears the bridge (beacons) and the bridge prints STATUS lines with the new keys. The phone page needs `tools/remote_bridge.py` running on the PC (it was started hidden tonight with `python -u tools/remote_bridge.py`; logs `captures/remote_bridge_out.txt`; restart it after a PC restart). Phone URL (Tailscale): http://100.110.107.102:8080/ . The command path (start/stop from the phone) is still untested.
 
-## Android collaboration (2026-12-18)
-- Native app implemented on android-app under android/ in a separate checkout. Debug APK and simulated tests only. No Android hardware or bridge checks. Review through a PR before integration. See android/START_HERE.md and docs/android/HANDOFF.md for the shared contract and requests. Keep web for computers and iPhones. No SD download API yet. No remote Recharge or remote arming of Auto Recharge, including automatic dryer starts. Only a locally started dryer may arm it from the unit setting.
+## Android handoff (2026-12-26)
+- Stay on `android-app` for the phone update. The Samsung SM-S938U last received the polling fix on December 19. The user reported normal operation on December 22. The redesigned Monitor, Setup and History have only been built locally. 17 offline checks passed. Idle and active previews rendered in `android/app/src/debug/java/io/aerosentry/AeroPreviews.kt`.
+- Next session, once the user authorizes installation and connects the Samsung, verify the phone and build from `android/` with JDK 17 and `.\gradlew.bat :app:assembleDebug "-PaeroHttpHost=100.110.107.102"`. Keep this flag or the app will reject http://100.110.107.102:8080. Update `io.aerosentry` in place using the same debug signing key, preserve app data and verify the installed APK checksum. No permission to install, launch, test, capture or contact hardware comes from this note.
+- Ambient temperature and RH are simulated in previews. The current bridge does not publish them. See `docs/android/HANDOFF.md` for proposed fields and `docs/android/CONTRACT.md` for command limits. No remote Recharge or remote Auto Recharge arming. No SD download API yet. Review through a PR before integration.
 
 ## Next test (user) and plan
 - **SD verified at idle 2026-12-18:** Controller 98c5a48 flashed on COM11. Installed 32 GB FAT32 mounted with 31,243 MB free. All 907 bytes appended at offset 4,777,558 in /idle/2026-12-18.log matched after flush, close and reopen (captures/sd-readback-20261218-171137.txt). Idle and Engine Heat off confirmed after boot. No captures running.

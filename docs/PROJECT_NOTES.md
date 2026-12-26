@@ -1520,3 +1520,21 @@ Commits f26ea48..HEAD on v1-beta (local, not pushed). Panel (COM4) AND controlle
 ## 2026-12-18 • Android Studio Codex • android-app
 
 Added the native Android companion in android/ with six restricted commands, private bridge status, synthetic demo and local Room history. The app cannot request Recharge or send Auto Recharge settings. Only controller enforcement can guarantee actual interlocks. No changes to firmware, controller, bridge, panel, Heltec or web. Android-only fixture and Robolectric checks, no physical tests, captures, ports, installations or live bridge requests. See docs/android/HANDOFF.md for coverage and limitations.
+
+## 2026-12-19 Android status polling
+
+The phone briefly showed Idle between connection errors while the web page worked. Android now requests connection closure on plain HTTP and fetches one fresh snapshot after a long poll I/O failure. Command retries remain disabled. All 10 contract tests passed. Updated the Samsung phone and verified the APK checksum. The cause of the live disconnects and the fix on the live bridge remain unverified.
+
+## 2026-12-22 Android dashboard cleanup
+
+Prioritized mode, humidity, chamber and Engine Heat. Grouped starts and moved equipment details, replies, settings and history filters into expandable sections. Both stop buttons remain accessible. All 15 offline tests passed, including the new wide layout check. Built the APK only. No phone installation or live checks.
+
+## 2026-12-22 Android Monitor controls
+
+Moved equipment and replies to Setup. Manual and automatic dryer pages edit timing and target respectively, showing all settings sent. Fresh confirmed inactivity disables each stop independently. Stops remain available during pending starts and uncertain status. Ambient fields follow the proposed Android handoff and require valid bridge readings. The current bridge lacks these fields. Verified idle and active previews and 17 offline checks. No install or live checks.
+
+## 2026-12-26 Android handoff before phone update
+
+Prepared the android-app branch for the next phone update. The user reported normal operation after the polling fix. The Samsung still has that earlier build. The redesigned app adds offline Compose previews, dedicated manual and automatic dryer setup, independent stop states and a simpler Monitor. The bridge still needs valid ambient telemetry for live temperature and RH.
+
+The last offline run passed 17 checks and the idle and active Monitor previews rendered. No new tests, installation or hardware activity during this handoff. Preserve the HTTP host build flag and app data on the next update. Verify the installed package before any separately authorized live check.
