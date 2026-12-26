@@ -68,26 +68,26 @@ class Controls {
     }
 }
 
-class Console(private val app: Application) : AndroidViewModel(app) {
+class Console(private val app: Application) : AndroidViewModel(app), ConsoleUi {
     private val prefs = app.getSharedPreferences("console", 0)
-    var address by mutableStateOf(prefs.getString("address", "") ?: "")
-    var device by mutableStateOf(prefs.getString("unit", "Hangar 1") ?: "Hangar 1")
+    override var address by mutableStateOf(prefs.getString("address", "") ?: "")
+    override var device by mutableStateOf(prefs.getString("unit", "Hangar 1") ?: "Hangar 1")
         private set
-    var choices by mutableStateOf(Choices(prefs.getInt("on", 3), prefs.getInt("off", 1), prefs.getInt("target", 20)))
-    var bridge by mutableStateOf<Bridge?>(null)
+    override var choices by mutableStateOf(Choices(prefs.getInt("on", 3), prefs.getInt("off", 1), prefs.getInt("target", 20)))
+    override var bridge by mutableStateOf<Bridge?>(null)
         private set
-    var activeAddress by mutableStateOf("")
-    var status by mutableStateOf<Snapshot?>(null)
-    var error by mutableStateOf("")
-    var setupError by mutableStateOf("")
-    var received by mutableLongStateOf(0L)
-    var controls by mutableStateOf(Controls())
+    override var activeAddress by mutableStateOf("")
+    override var status by mutableStateOf<Snapshot?>(null)
+    override var error by mutableStateOf("")
+    override var setupError by mutableStateOf("")
+    override var received by mutableLongStateOf(0L)
+    override var controls by mutableStateOf(Controls())
     private var poll: Job? = null
     private var visible = false
-    val demo get() = bridge is Demo
-    val age get() = (SystemClock.elapsedRealtime() - received) / 1000
+    override val demo get() = bridge is Demo
+    override val age get() = (SystemClock.elapsedRealtime() - received) / 1000
 
-    fun connect(sample: Boolean): Boolean {
+    override fun connect(sample: Boolean): Boolean {
         if (busy || controls.pending.isNotEmpty()) return false
         val next = if (sample) Demo() else try {
             HttpBridge(origin(address))
@@ -107,7 +107,7 @@ class Console(private val app: Application) : AndroidViewModel(app) {
         return true
     }
 
-    fun foreground(value: Boolean) {
+    override fun foreground(value: Boolean) {
         visible = value
         refresh()
     }
@@ -142,7 +142,7 @@ class Console(private val app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun command(action: Action) {
+    override fun command(action: Action) {
         val connection = bridge ?: return
         if (!visible || !controls.available(action, status, age)) return
         prefs.edit {
@@ -157,15 +157,15 @@ class Console(private val app: Application) : AndroidViewModel(app) {
     }
 
     private val db = Room.databaseBuilder(app, Library::class.java, "history.db").build()
-    val files = db.records().files().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-    fun rows(unit: String) = db.records().rows(unit)
-    var busy by mutableStateOf(false)
-    var message by mutableStateOf("")
-    var archiveFiles by mutableStateOf(listOf<RemoteFile>())
+    override val files = db.records().files().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    override fun rows(unit: String) = db.records().rows(unit)
+    override var busy by mutableStateOf(false)
+    override var message by mutableStateOf("")
+    override var archiveFiles by mutableStateOf(listOf<RemoteFile>())
     var saving: ByteArray? = null
-    var sharing by mutableStateOf<Intent?>(null)
+    override var sharing by mutableStateOf<Intent?>(null)
 
-    fun select(unit: String) {
+    override fun select(unit: String) {
         if (busy || unit.isBlank()) return
         device = unit.trim()
         prefs.edit { putString("unit", device) }
@@ -188,7 +188,7 @@ class Console(private val app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun load(uri: Uri) = work {
+    override fun load(uri: Uri) = work {
         val resolver = app.contentResolver
         val name = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
             ?.use { if (it.moveToFirst()) it.getString(0) else null } ?: "import.csv"
@@ -206,7 +206,7 @@ class Console(private val app: Application) : AndroidViewModel(app) {
         db.import(device, "SD import • $name", data)
     }
 
-    fun archive(file: RemoteFile? = null) {
+    override fun archive(file: RemoteFile?) {
         val live = bridge as? HttpBridge ?: return
         work {
             val api = Archive { live.fetch(it, limit = LIMIT) }
@@ -224,13 +224,13 @@ class Console(private val app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun erase() = work {
+    override fun erase() = work {
         db.erase(device)
         File(app.cacheDir, "exports").deleteRecursively()
         "Deleted history for $device and temporary shares"
     }
 
-    fun prepare(source: Source?, rows: List<Entry>, events: Boolean, share: Boolean, create: () -> Unit) = work {
+    override fun prepare(source: Source?, rows: List<Entry>, events: Boolean, share: Boolean, create: () -> Unit) = work {
         val bytes = if (source == null) export(rows, events) else {
             java.io.ByteArrayOutputStream().apply {
                 db.records().original(source.id).forEach { write(it) }
@@ -249,7 +249,7 @@ class Console(private val app: Application) : AndroidViewModel(app) {
         ""
     }
 
-    fun save(uri: Uri?) {
+    override fun save(uri: Uri?) {
         val bytes = saving
         saving = null
         if (uri == null) return
