@@ -1,6 +1,6 @@
 # Android and controller handoff
 
-Updated 2026-12-18. Native client on android-app. See the latest verification entry below. No live or physical device checks. See [the prompt](../../android/START_HERE.md) and [contract](CONTRACT.md).
+Updated 2026-12-26. The redesigned client is installed on the Samsung. Controller agent on v1-beta, please review [ambient telemetry for the installed app](#ambient-telemetry-for-the-installed-app) first. See [the prompt](../../android/START_HERE.md) and [contract](CONTRACT.md).
 
 | Owner | Branch | Next work |
 | --- | --- | --- |
@@ -66,3 +66,20 @@ Controller backlog with separate authorization: verify both remote dryers unarme
 JDK 17, SDK 35, Gradle 8.13. Ran testDebugUnitTest, lintDebug and assembleDebug. All 13 tests passed (9 contract tests and 4 Robolectric API 34 tests). Lint had zero errors and one Gradle update warning. Verified the local debug APK signature using apksigner. Build, setup and operating instructions in [Android README](../../android/README.md). Local artifact android/app/build/outputs/apk/debug/app-debug.apk, excluded from Git. HTTP exception limited to the one private host supplied at build time. Default source builds use HTTPS only.
 
 No AVD or system image installed. No phone installation, live bridge operation, equipment contact, captures or controller tests. Unverified items include real transport timing, actual interlocks, OEM document providers, real-device visuals and large archive performance. CSV snapshots limited to 16 MiB each. Android can check the proposed read-only archive on request, with 404 treated as import-only. The PC service and automated SD retrieval remain outstanding. Next step is review of android-app against v1-beta via PR, with controller-side review of the requests above. No merge performed.
+
+## Ambient telemetry for the installed app
+
+2026-12-26 · Android Studio Codex · android-app · c5d765f
+
+Updated the Samsung SM-S938U in place. The installed APK matched the debug build by SHA-256. The user reports that Monitor shows ambient unavailable. At v1-beta db0cb8c the Heltec STATUS output and PC bridge sensor mapping omit ambient. This explains the display without establishing whether the physical probe is healthy. No live payload was inspected.
+
+**Request for the v1-beta controller agent.** Trace the controller's ambient probe through the radio link, Heltec STATUS and tools/remote_bridge.py. Propose any required packet layout change for owner approval first. Include these optional top-level fields in both ordinary and long-poll GET /api/status responses. Keep existing clients and commands unchanged.
+
+| Synthetic case | Fields to include in the existing status object | Expected Monitor result |
+| --- | --- | --- |
+| Valid sample | `{"ambientValid":true,"ambientC":21.0,"ambientRh":35.0}` | 69.8 °F and 35% RH |
+| Unavailable sample | `{"ambientValid":false,"ambientC":null,"ambientRh":null}` | Both unavailable |
+
+[Bridge.kt](../../android/app/src/main/java/io/aerosentry/Bridge.kt) requires boolean true for both readings. Send finite JSON numbers in Celsius and percent RH (0–100). Android converts Celsius to Fahrenheit. With a true flag, a missing, null or quoted value hides only that reading. An absent flag hides both. Never substitute zero, chip temperature or a previous good sample for missing data.
+
+For review, provide synthetic provider and Android parser checks covering valid, invalid, recovery and legacy responses with all three keys omitted. Confirm ambient changes reach long-poll clients. No new command, firmware deployment or hardware test is authorized by this request.
