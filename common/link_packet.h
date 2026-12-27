@@ -30,6 +30,7 @@
 #define LINK_FLAG_VALVE    0x100
 #define LINK_FLAG_AUTO_RECHARGE 0x200
 #define LINK_FLAG_ENGINE_HEAT   0x400  // Engine Heat is running (flags2 bit 2)
+#define LINK_FLAG_AMBIENT        0x1000 // flags2 bit 4, both ambient fields valid on extended status
 #define LINK_FLAG_ENGINE_HEAT_ON 0x800 // ...and RO7 is on (flags2 bit 3)
 
 struct __attribute__((packed)) LinkCommand {
@@ -53,6 +54,8 @@ struct __attribute__((packed)) LinkAck {
     char text[80];
 };
 
+// MinGW host tests use Microsoft alignment unless packing is explicit.
+#pragma pack(push, 1)
 struct __attribute__((packed)) LinkStatus {
     uint8_t magic;
     uint8_t kind;
@@ -65,3 +68,13 @@ struct __attribute__((packed)) LinkStatus {
     int16_t chipCTimes10;
     uint16_t sequence;
 };
+
+// The 8DI-8RO appends one atomic ambient sample. Size discriminates wire versions.
+// The legacy single-board controller still sends LinkStatus.
+struct __attribute__((packed)) LinkStatusAmbient {
+    LinkStatus base;
+    int16_t ambientCTimes10;
+    uint16_t ambientRhCenti;
+};
+#pragma pack(pop)
+static_assert(sizeof(LinkStatus) == 15 && sizeof(LinkStatusAmbient) == 19, "Unexpected radio status layout");

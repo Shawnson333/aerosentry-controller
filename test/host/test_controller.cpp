@@ -592,6 +592,16 @@ static void testAutoRechargeBlocked() {
     EXPECT(m.find("Auto Recharge could not start") != std::string::npos, "message: %s", m.c_str());
 }
 
+static void testLegacyRadioStatus() {
+    reset("Legacy radio status: 4.3 controller preserves 15-byte status without ambient");
+    radioLinkNotePeer(BRIDGE_MAC);
+    hostNowMs += REMOTE_STATUS_INTERVAL_MS;
+    hostLastSendLen = 0;
+    radioLinkUpdate();
+    EXPECT(hostLastSendLen == 15 && hostLastSend[1] == LINK_KIND_STATUS, "legacy STATUS changed");
+    EXPECT(!(hostLastSend[4] & (LINK_FLAG_AMBIENT >> 8)), "legacy controller claims ambient");
+}
+
 static void testRemoteStop() {
     reset("Remote STOP from the bridge: stop S02, back to Idle with no message");
     Plant p;
@@ -1981,6 +1991,7 @@ int main(int argc, char** argv) {
     testDryerDropoutGrace();
     testAutoDryerSamples();
     testAutoRechargeBlocked();
+    testLegacyRadioStatus();
     testRemoteStop();
     testPurgeOpensFromValveOnly();
     testPurgeMaxTime();

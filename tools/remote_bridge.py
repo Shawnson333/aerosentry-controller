@@ -10,10 +10,12 @@ What the page sees (user decision 2026-11-29):
   Auto Recharge, command replies, a confirmed sensor loss and a lost link are
   published at once.
 - A sensor shows offline only after SENSOR_LOSS_S with no valid reading. Until
-  then the last good value stays on the page.
+  then the last good value stays on the page. Ambient is a pair and clears
+  immediately on invalid/legacy STATUS or disconnect, and on telemetry silence.
 - The page waits for the next publish (long poll) instead of asking every second.
 """
 import json
+import math
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -42,8 +44,11 @@ STATUS_NUMBERS = ("toRh", "fromRh", "chamberF", "chipC")
 EVENT_KEYS = ("mode", "running", "relays", "valve", "autoRecharge", "engineHeat", "engineHeatOn", "pump", "heat", "fan")
 SENSORS = (("toValid", "toRh"), ("fromValid", "fromRh"), ("chamberValid", "chamberF"))
 
+NO_AMBIENT = {"ambientValid": False, "ambientC": None, "ambientRh": None}
+
 # The published state: what the page gets. Guarded by status_lock.
 status = {
+    **NO_AMBIENT,
     "connected": False,
     "radio": False,
     "mode": "Waiting for radio",
@@ -99,7 +104,24 @@ def parse_status(line):
         if not sep or key in fields:
             return None
         fields[key] = value
-    if set(fields) != {"mode", *STATUS_FLAGS, *STATUS_NUMBERS}:
+    base = {"mode", *STATUS_FLAGS, *STATUS_NUMBERS}
+    if set(fields) == base:
+        fields.update(NO_AMBIENT)  # Legacy Heltec, even immediately after an upgrade/rollback.
+    elif set(fields) == base.union(NO_AMBIENT):
+        if fields["ambientValid"] not in ("0", "1"):
+            return None
+        if fields["ambientValid"] == "1":
+            try:
+                temp, rh = float(fields["ambientC"]), float(fields["ambientRh"])
+            except ValueError:
+                temp = rh = math.nan
+            if math.isfinite(temp) and 0 <= rh <= 100:
+                fields.update(ambientValid=True, ambientC=temp, ambientRh=rh)
+            else:
+                fields.update(NO_AMBIENT)
+        else:
+            fields.update(NO_AMBIENT)
+    else:
         return None
     for key in STATUS_FLAGS:
         if fields[key] not in ("0", "1"):
@@ -126,6 +148,10 @@ def apply_status(fields):
     with status_lock:
         last_status_at = now
         latest.update(fields)
+        # Ambient-only changes wake long polls even inside the legacy throttle.
+        ambient_changed = any(status[key] != fields[key] for key in NO_AMBIENT)
+        for key in NO_AMBIENT:
+            status[key] = fields[key]
         event = not status["connected"]
         for key in EVENT_KEYS:
             if status[key] != fields[key]:
@@ -138,6 +164,8 @@ def apply_status(fields):
             elif status[valid_key] and now - sensor_good_at.get(valid_key, now) >= SENSOR_LOSS_S:
                 event = True      # confirmed loss
         if not event and now - last_numbers_at < NUMBERS_EVERY_S:
+            if ambient_changed:
+                publish()
             return
         last_numbers_at = now
         status["connected"] = True
@@ -186,19 +214,26 @@ def parse_line(line):
         apply_ack(fields)
 
 
+def expire_status():
+    """Caller holds status_lock. Never let an ACK refresh a sensor reading."""
+    if not status["connected"] or last_status_at is None:
+        return
+    age = time.monotonic() - last_status_at
+    if age >= LINK_LOST_S:
+        status.update(NO_AMBIENT)
+        status["connected"] = False
+        status["linkNote"] = "No status from the controller for %d s." % round(age)
+        publish()
+    elif age >= SENSOR_LOSS_S and status["ambientValid"]:
+        status.update(NO_AMBIENT)
+        publish()
+
+
 def watch_link():
-    """Mark the link lost once no clean STATUS has arrived for LINK_LOST_S."""
     while True:
         time.sleep(1.0)
         with status_lock:
-            if not status["connected"] or last_status_at is None:
-                continue
-            age = time.monotonic() - last_status_at
-            if age < LINK_LOST_S:
-                continue
-            status["connected"] = False
-            status["linkNote"] = "No status from the controller for %d s." % round(age)
-            publish()
+            expire_status()
 
 
 def drop_link(reason):
@@ -212,6 +247,7 @@ def drop_link(reason):
             link = None
             print(f"Heltec link lost ({reason}). Waiting for it to come back...")
     with status_lock:
+        status.update(NO_AMBIENT)
         status["connected"] = False
         status["linkNote"] = "The radio bridge Heltec is unplugged from the bridge computer."
         publish()
@@ -344,9 +380,11 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError:
                 since = -1
             with status_lock:
+                expire_status()
                 # Wait only while the page is up to date. A page ahead of us (bridge restarted) gets an answer now.
                 if since == version:
                     status_lock.wait_for(lambda: version != since, timeout=LONG_POLL_S)
+                expire_status()
                 snapshot = dict(status)
                 snapshot["version"] = version
                 snapshot["droppedLines"] = dropped_lines

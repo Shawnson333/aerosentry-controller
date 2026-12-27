@@ -3,6 +3,10 @@
 Run: python tools/test_tools.py        (uses only the standard library, plus pyserial for the bridge import)
 Needs no board and opens no serial port.
 """
+import json
+import threading
+from http.client import HTTPConnection
+from unittest.mock import patch
 import math
 import os
 import sys
@@ -17,6 +21,101 @@ import find_pressure_spikes  # noqa: E402
 import logtime  # noqa: E402
 import recharge_moisture  # noqa: E402
 import remote_bridge  # noqa: E402
+
+
+class AmbientBridgeTests(unittest.TestCase):
+    legacy = ("STATUS mode=Dryer Manual running=1 relays=1 toValid=1 fromValid=1 chamberValid=1 valve=1 "
+              "autoRecharge=0 engineHeat=0 engineHeatOn=0 toRh=10.00 fromRh=22.22 chamberF=72.0 "
+              "chipC=37.1 pump=1 heat=0 fan=0")
+    valid = legacy + " ambientValid=1 ambientC=21.0 ambientRh=35.00"
+
+    def setUp(self):
+        b = remote_bridge
+        state = patch.multiple(b, status=dict(b.status), latest={}, sensor_good_at={}, last_status_at=None,
+                               last_numbers_at=0.0, version=0, dropped_lines=0, link=None)
+        state.start()
+        self.addCleanup(state.stop)
+
+    def check_pair(self, data, temp=None, rh=None):
+        self.assertIs(data["ambientValid"], temp is not None)
+        self.assertEqual((data["ambientC"], data["ambientRh"]), (temp, rh))
+
+    def test_serial_formats(self):
+        parse = remote_bridge.parse_status
+        self.check_pair(parse(self.valid), 21.0, 35.0)
+        self.check_pair(parse(self.legacy))
+        self.check_pair(parse(self.legacy + " ambientValid=0 ambientC=- ambientRh=-"))
+        for temp, rh in [(-0.1, 0), (-12.5, 100), (0, 50)]:
+            self.check_pair(parse(self.legacy + f" ambientValid=1 ambientC={temp} ambientRh={rh}"), temp, rh)
+        for temp, rh in [("nan", 50), ("-inf", 40), ("-", 0), (0, 101), (21, -1), (21, "NaN")]:
+            self.check_pair(parse(self.legacy + f" ambientValid=1 ambientC={temp} ambientRh={rh}"))
+        self.assertIsNone(parse(self.legacy + " ambientValid=1"))
+        self.assertIsNone(parse(self.valid + " ambientRh=42"))
+        self.assertIsNone(parse(self.valid + " extra=1"))
+
+    def test_clear_recover_and_disconnect(self):
+        b = remote_bridge
+        for line in [self.legacy, self.legacy + " ambientValid=0 ambientC=21 ambientRh=35"]:
+            b.parse_line(self.valid)
+            self.check_pair(b.status, 21.0, 35.0)
+            version = b.version
+            b.parse_line(line)
+            self.check_pair(b.status)
+            self.assertGreater(b.version, version)
+            self.assertTrue(b.status["connected"])
+            self.assertEqual(b.status["chipC"], 37.1)
+        b.parse_line(self.valid)
+        b.drop_link("offline test")
+        self.check_pair(b.status)
+        self.assertFalse(b.status["connected"])
+
+    def test_http_and_long_poll(self):
+        b = remote_bridge
+        b.parse_line(self.valid)
+        server = b.ThreadingHTTPServer(("127.0.0.1", 0), b.Handler)
+        self.addCleanup(server.server_close)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(thread.join, 2)
+        self.addCleanup(server.shutdown)
+        conn = HTTPConnection(*server.server_address, timeout=3)
+        self.addCleanup(conn.close)
+
+        def read():
+            res = conn.getresponse()
+            self.assertEqual(res.status, 200)
+            return json.loads(res.read())
+
+        conn.request("GET", "/api/status")
+        snap = read()
+        self.check_pair(snap, 21.0, 35.0)
+        for line, temp, rh in [(self.valid.replace("21.0", "-0.1"), -0.1, 35.0),
+                               (self.legacy, None, None), (self.valid, 21.0, 35.0)]:
+            entered = threading.Event()
+            original = b.status_lock.wait_for
+
+            def wait(*args, **kwargs):
+                entered.set()
+                return original(*args, **kwargs)
+
+            with patch.object(b.status_lock, "wait_for", wait):
+                conn.request("GET", "/api/status?since=%s" % snap["version"])
+                self.assertTrue(entered.wait(2))
+                b.parse_line(line)
+                updated = read()
+            self.assertGreater(updated["version"], snap["version"])
+            self.check_pair(updated, temp, rh)
+            self.assertEqual(updated["mode"], "Dryer Manual")
+            snap = updated
+        b.last_status_at -= b.SENSOR_LOSS_S
+        conn.request("GET", "/api/status")
+        self.check_pair(read())
+        self.assertTrue(b.status["connected"])
+        b.last_status_at -= b.LINK_LOST_S
+        conn.request("GET", "/api/status")
+        lost = read()
+        self.check_pair(lost)
+        self.assertFalse(lost["connected"])
 
 
 class LogTimeTests(unittest.TestCase):

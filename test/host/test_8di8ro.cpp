@@ -32,6 +32,7 @@
 #include <string>
 #include "radio_link.h"
 #include "link_packet.h"
+#include "../../nodes/heltec-radio/src/ambient_status.h"
 #include "probe_heat.h"
 #include "probe_care.h"
 #include "rtc_chip.h"
@@ -543,6 +544,48 @@ static EngineHeatSettings heatSettings(EngineHeatKind kind, uint8_t hours, uint8
 bool hostEhAnswered = false, hostEhAccepted = false;
 static const uint8_t BRIDGE_MAC8[6] = {0x10, 0xBD, 0xA3, 0x5A, 0x7C, 0x94};
 static const uint8_t STRANGER_MAC8[6] = {0x02, 0x11, 0x22, 0x33, 0x44, 0x55};
+static void testAmbientRadio() {
+    reset("Ambient radio: fresh readings, stale loss, recovery and legacy decoder");
+    radioLinkNotePeer(BRIDGE_MAC8);
+    hostNowMs += REMOTE_STATUS_INTERVAL_MS;
+    LinkStatus base = {};
+    char suffix[64] = {};
+    auto check = [&](const char* expected) {
+        hostLastSendLen = 0;
+        radioLinkUpdate();
+        EXPECT(hostLastSendLen == 19, "ambient status length %u", (unsigned)hostLastSendLen);
+        EXPECT(decodeRadioStatus(hostLastSend, hostLastSendLen, base, suffix, sizeof(suffix)),
+               "Heltec failed to decode controller status");
+        EXPECT(!strcmp(suffix, expected), "wrong ambient suffix: %s", suffix);
+    };
+    sensors.ambientValid = true;
+    sensors.ambientRH = 35.0f;
+    sensors.ambientTemp = 21.0f;
+    sensors.ambientTimestamp = hostNowMs;
+    check(" ambientValid=1 ambientC=21.0 ambientRh=35.00");
+    EXPECT(decodeRadioStatus(hostLastSend, 15, base, suffix, sizeof(suffix)) && !suffix[0], "legacy status");
+    EXPECT(!decodeRadioStatus(hostLastSend, 18, base, suffix, sizeof(suffix)), "short packet accepted");
+    EXPECT(!decodeRadioStatus(hostLastSend, 20, base, suffix, sizeof(suffix)), "long packet accepted");
+    hostNowMs += SAMPLE_MAX_AGE_MS + 1;
+    check(" ambientValid=0 ambientC=- ambientRh=-");
+    sensors.ambientTimestamp = hostNowMs;
+    sensors.ambientTemp = -0.1f;
+    sensors.ambientRH = 100.0f;
+    check(" ambientValid=1 ambientC=-0.1 ambientRh=100.00");
+    sensors.ambientValid = false;
+    check(" ambientValid=0 ambientC=- ambientRh=-");
+    sensors.ambientValid = true;
+    sensors.ambientTemp = 0;
+    sensors.ambientRH = 0;
+    check(" ambientValid=1 ambientC=0.0 ambientRh=0.00");
+    sensors.ambientRH = 101;
+    check(" ambientValid=0 ambientC=- ambientRh=-");
+    sensors.ambientRH = 41.25f;
+    check(" ambientValid=1 ambientC=0.0 ambientRh=41.25");
+    sensors.ambientTemp = NAN;
+    check(" ambientValid=0 ambientC=- ambientRh=-");
+}
+
 static void sendHeatRemote(const uint8_t* mac, uint8_t code) {
     if (skipping) return;
     static uint16_t sequence = 500;
@@ -760,6 +803,7 @@ int main(int argc, char** argv) {
     testVentBlockedPa();
     testValveStuckPa();
     testRechargeCompletes8();
+    testAmbientRadio();
     testEngineHeatHold();
     testEngineHeatUnlimitedHold();
     testEngineHeatBelowTemp();

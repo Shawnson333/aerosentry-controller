@@ -1,4 +1,10 @@
-# Where we left off (2026-12-22)
+# Where we left off (2026-12-26)
+
+## Android ambient status (source only)
+- Reviewed origin/android-app a9e658a. Samsung SM-S938U installed per Android handoff. User reports the SIM HAT is now wired, not verified here. No hardware access, bridge restart or flashing in this session.
+- Owner approved extending controller-to-Heltec radio status only. 19-byte 8DI-8RO status carries fresh SHT40 temperature/RH and validity. Updated Heltec accepts legacy 15 and new 19 bytes. Updated tools/remote_bridge.py publishes ambientValid, ambientC and ambientRh in immediate and long-poll GET /api/status. No command or safety changes.
+- Pending authorization: restart updated PC bridge first, flash Heltec radio before controller (old receiver ignores 19 bytes), verify Android against panel. No ambient change for panel or sensor node. Earlier unlimited Engine Heat UI remains separate and unflashed. Choose standard vs opt-in SIM7080 controller explicitly before deployment. See docs/android/HANDOFF.md. Physical probe and end-to-end live transport unverified.
+- Offline passed 322 8DI-8RO checks, 1009 legacy checks, 32 Python tests and four firmware builds including Heltec radio and both 8DI-8RO variants.
 
 - Connectivity decision 2026-12-22: standalone, optional Heltec, display Wi-Fi, and SIM7080 directly on relay controller without an adapter. Owner approved GPIO43 TX / GPIO44 RX for the opt-in controller-8di8ro-sim7080 build and host checks only. Controller header 13 to H1 pin 5 RXD, 15 to H1 pin 6 TXD, 11 GND to H1 pin 4. HAT translator 3.3 V. First bench use HAT USB power alone, no controller 5 V wire. No hardware operations or flashing authorized. Check power and unattended startup. See docs/android/CONNECTIVITY.md.
 
@@ -58,7 +64,7 @@ Current state only. Rules live in `.github/copilot-instructions.md` and `.github
 - 8DI-8RO relay map: RO1 pump, RO2 heater, RO3 fan, RO4 To-Engine valve, RO5 From-Engine valve, RO6 panel power (NC, reset after 30 s link loss), RO7 Engine Heat (the Typhoon 600 W heater), RO8 AUX accessory. E-stop kills all power in hardware. Snubbers are on the heater relay.
 - Sensor bus SDA GPIO 1, SCL GPIO 2, mux RESET GPIO 21 (the TF slot is on GPIO 45/47/48, CS not connected: no conflict). Mux TCA9548A 0x70: ch0 To-Engine SHT40, ch1 From-Engine, ch2 ambient,
   ch3 SEN0343 pressure, ch4 ADS1115 (0x48, chamber NTC on the outside of the mat). RS485: 8DI-8RO A+/B- to the 4.3's A/B; terminations off.
-- Host checks: `& $py tools/host_test.py` (full 4.3 sim, about 40 s, 1007 checks), `--board 8di8ro` (295 checks), `--only <title>`, `tools/test_tools.py`; builds `pio run -e controller-8di8ro -e waveshare-esp32-s3-touch-lcd-43 -e panel-43` and `-d nodes/heltec-radio`.
+- Host checks: `& $py tools/host_test.py` (full 4.3 sim, about 40 s, 1009 checks), `--board 8di8ro` (322 checks), `--only <title>`, `tools/test_tools.py`; builds `pio run -e controller-8di8ro -e waveshare-esp32-s3-touch-lcd-43 -e panel-43` and `-d nodes/heltec-radio`.
 - Shell note for tools: backslashes through bash heredocs get collapsed; write C++ or Python with escapes via files, not heredocs.
 
 ## Picking up on another computer

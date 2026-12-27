@@ -12,6 +12,7 @@
 #include <string.h>
 #include "link_beacon.h"
 #include "link_packet.h"
+#include "ambient_status.h"
 #include "sensor_packet.h"
 
 static bool radioReady = false;
@@ -23,7 +24,7 @@ static size_t lineLen = 0;
    piece from the radio task spliced them with loop() output: on 2026-11-29 about one STATUS line
    in seven reached the bridge torn, and the page showed sensors going offline. */
 struct OutLine {
-    char text[224];
+    char text[320];
 };
 static QueueHandle_t lineQueue = nullptr;
 static volatile uint32_t linesLost = 0;
@@ -32,8 +33,9 @@ static void queueLine(const char *format, ...) {
     OutLine out;
     va_list args;
     va_start(args, format);
-    vsnprintf(out.text, sizeof(out.text), format, args);
+    const int n = vsnprintf(out.text, sizeof(out.text), format, args);
     va_end(args);
+    if (n < 0 || (size_t)n >= sizeof(out.text)) { linesLost++; return; }
     if (lineQueue == nullptr || xQueueSend(lineQueue, &out, 0) != pdTRUE) linesLost++;
 }
 
@@ -95,16 +97,17 @@ static void onReceive(const uint8_t *mac, const uint8_t *data, int len) {
                   ack.sequence, commandName(ack.command), ack.accepted, ack.text);
         return;
     }
-    if (data[1] == LINK_KIND_STATUS && len == (int)sizeof(LinkStatus)) {
+    if (data[1] == LINK_KIND_STATUS) {
         LinkStatus status;
-        memcpy(&status, data, sizeof(status));
+        char ambient[64];
+        if (!decodeRadioStatus(data, len, status, ambient, sizeof(ambient))) return;
         char toRh[12], fromRh[12], chamberF[12], chipC[12];
         formatCenti(toRh, sizeof(toRh), status.toRhCenti);
         formatCenti(fromRh, sizeof(fromRh), status.fromRhCenti);
         formatTenths(chamberF, sizeof(chamberF), status.chamberFTimes10);
         formatTenths(chipC, sizeof(chipC), status.chipCTimes10);
         queueLine("STATUS mode=%s running=%u relays=%u toValid=%u fromValid=%u chamberValid=%u valve=%u "
-                  "autoRecharge=%u engineHeat=%u engineHeatOn=%u toRh=%s fromRh=%s chamberF=%s chipC=%s pump=%u heat=%u fan=%u",
+                  "autoRecharge=%u engineHeat=%u engineHeatOn=%u toRh=%s fromRh=%s chamberF=%s chipC=%s pump=%u heat=%u fan=%u%s",
                   modeName(status.mode),
                   (status.flags & LINK_FLAG_RUNNING) ? 1 : 0,
                   (status.flags & LINK_FLAG_RELAYS) ? 1 : 0,
@@ -118,7 +121,7 @@ static void onReceive(const uint8_t *mac, const uint8_t *data, int len) {
                   toRh, fromRh, chamberF, chipC,
                   (status.flags & LINK_FLAG_PUMP) ? 1 : 0,
                   (status.flags & LINK_FLAG_HEATER) ? 1 : 0,
-                  (status.flags & LINK_FLAG_FAN) ? 1 : 0);
+                  (status.flags & LINK_FLAG_FAN) ? 1 : 0, ambient);
     }
 }
 

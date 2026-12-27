@@ -10,7 +10,20 @@ Android and web → private Tailscale connection → PC running `tools/remote_br
 
 GET `/api/status` returns a JSON snapshot. Use GET `/api/status?since=<version>` for the next update. Long polls wait up to 25 seconds. Use a longer read timeout, cancel on backgrounding and fetch a fresh snapshot on resume. Accept a lower version after bridge restart. Version is a change counter. Show time since last response separately from sensor freshness. Readings can update every 10 seconds. The bridge marks sensor loss after 15 seconds and link loss after 25 seconds. Distinguish transport failure, disconnected controller, unavailable sensor and unknown outcome.
 
-See [synthetic status](fixtures/status.json). Display mode, running, relay readiness, valve, pump, chamber heater, fan, To/From RH, chamber °F, chip °C, Engine Heat active and actual output. Treat validity flags and nulls as authoritative. No live ambient, vent, phase, remaining time, SD file index or detailed stop history is guaranteed. Do not infer an alarm from a missing field. `autoRecharge` while idle is the local preference. During a cycle it indicates arming for that cycle. It is always read-only.
+See [synthetic status](fixtures/status.json). Display mode, running, relay readiness, valve, pump, chamber heater, fan, To/From RH, chamber °F, chip °C, Engine Heat active and actual output. Treat validity flags and nulls as authoritative. No live vent, phase, remaining time, SD file index or detailed stop history is guaranteed. Do not infer an alarm from a missing field. `autoRecharge` while idle is the local preference. During a cycle it indicates arming for that cycle. It is always read-only.
+
+### Ambient readings (2026-12-26)
+
+Both GET /api/status and its since= long poll use the same top-level fields. Treat missing fields from older servers as unavailable. These readings come from the ambient SHT40, independent of chipC. The phone converts Celsius to Fahrenheit.
+
+| Synthetic input | JSON fields | Monitor |
+| --- | --- | --- |
+| Fresh | {"ambientValid":true,"ambientC":21.0,"ambientRh":35.0} | 69.8 F and 35% |
+| Invalid, expired, disconnected or legacy serial | {"ambientValid":false,"ambientC":null,"ambientRh":null} | Both unavailable |
+| Recovery below freezing | {"ambientValid":true,"ambientC":-0.1,"ambientRh":100.0} | 31.8 F and 100% |
+| Legacy API | Omit all three keys as in fixtures/status.json | Both unavailable |
+
+The bridge accepts the exact legacy USB STATUS fields or that same set plus ambientValid, ambientC and ambientRh. An explicit invalid sample immediately clears both numbers. A valid pair requires finite Celsius and RH in [0,100]. Missing radio updates expire ambient after 15 seconds of serial silence, separately from the 25-second link timeout. Ambient-only changes advance version and wake long polls. There is no ambient command.
 
 ### Commands
 

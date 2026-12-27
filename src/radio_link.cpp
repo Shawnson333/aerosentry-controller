@@ -19,6 +19,7 @@
 #include "sensors.h"
 #include "statemachine.h"
 #include <esp_now.h>
+#include <math.h>
 #include <string.h>
 
 static portMUX_TYPE linkMux = portMUX_INITIALIZER_UNLOCKED;
@@ -117,6 +118,12 @@ static void buildStatus(LinkStatus &status) {
     const bool autoRecharge = stateMachine.isRunning() ? stateMachine.autoRechargeArmed()
                                                        : stateMachine.config.allowAutoRecharge;
     if (autoRecharge) status.flags2 |= LINK_FLAG_AUTO_RECHARGE >> 8;
+#ifdef AEROSENTRY_BOARD_8DI8RO
+    // The validity transition is part of statusKey so loss and recovery are sent immediately.
+    if (ambientReady() && isfinite(sensors.ambientTemp) && sensors.ambientTemp >= -3276.7f &&
+        sensors.ambientTemp <= 3276.7f && sensors.ambientRH >= 0.0f && sensors.ambientRH <= 100.0f)
+        status.flags2 |= LINK_FLAG_AMBIENT >> 8;
+#endif
     if (engineHeatActive()) status.flags2 |= LINK_FLAG_ENGINE_HEAT >> 8;
     if (engineHeatOutputOn()) status.flags2 |= LINK_FLAG_ENGINE_HEAT_ON >> 8;
     status.toRhCenti = (status.flags & LINK_FLAG_TO) ? (int16_t)(sensors.toEngineRH * 100.0f) : -1;
@@ -131,7 +138,7 @@ static void buildStatus(LinkStatus &status) {
     status.chipCTimes10 = (chip == chip) ? (int16_t)(chip * 10.0f) : -1;
 }
 
-// Everything in a status except the readings and sensor validity (REMOTE_STATUS_INTERVAL_MS).
+// Numeric readings and legacy sensor validity use REMOTE_STATUS_INTERVAL_MS.
 static uint32_t statusKey(const LinkStatus &status) {
     const uint8_t sensorFlags = LINK_FLAG_TO | LINK_FLAG_FROM | LINK_FLAG_CHAMBER;
     return ((uint32_t)status.mode << 16) | ((uint32_t)status.flags2 << 8) |
@@ -142,7 +149,16 @@ static void sendStatus() {
     LinkStatus status;
     buildStatus(status);
     status.sequence = statusSequence++;
+#ifdef AEROSENTRY_BOARD_8DI8RO
+    LinkStatusAmbient packet = {status, INT16_MIN, UINT16_MAX};
+    if (status.flags2 & (LINK_FLAG_AMBIENT >> 8)) {
+        packet.ambientCTimes10 = (int16_t)lroundf(sensors.ambientTemp * 10.0f);
+        packet.ambientRhCenti = (uint16_t)lroundf(sensors.ambientRH * 100.0f);
+    }
+    sendPacket((const uint8_t *)&packet, sizeof(packet));
+#else
     sendPacket((const uint8_t *)&status, sizeof(status));
+#endif
     lastStatusMs = millis();
     lastStatusKey = statusKey(status);
 }
