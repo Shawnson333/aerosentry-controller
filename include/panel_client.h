@@ -12,6 +12,7 @@
    until confirmed or PANEL_CMD_TIMEOUT_MS passes. */
 
 #include "panel_api.h"
+#include "panel_network.h"
 #include "panel_link.h"
 
 class PanelClient {
@@ -22,6 +23,9 @@ public:
     void feed(const uint8_t* data, size_t length);
     void update();  // sends the next request when due; times out commands
 
+    bool networkReport(NetworkReport& out) const;
+    void saveNetwork(const NetworkSettings& settings, PanelResultFn result);
+    void wifiConnected(bool yes) { _wifi = yes; }
     bool linkUp() const;
     bool versionBad() const { return _versionBad; }
     const PanelStatus& status() const { return _status; }
@@ -49,7 +53,7 @@ private:
         uint16_t id;
         uint8_t type;
         uint8_t length;
-        uint8_t payload[12];
+        uint8_t payload[sizeof(PanelNetworkSetMsg)];
         PanelResultFn onResult;
         uint32_t firstSentMs;
         bool sent;
@@ -72,6 +76,9 @@ private:
     bool _haveDiag = false;
     uint32_t _wantDiagUntilMs = 0;
 
+    NetworkReport _network;
+    bool _wifi = false, _haveNetwork = false;
+    uint32_t _networkMs = 0, _requestMs = 0;
     bool _stopPending = false;
     uint16_t _stopId = 0;
     Pending _queue[QUEUE] = {};

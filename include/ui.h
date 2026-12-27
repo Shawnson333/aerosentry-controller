@@ -46,6 +46,11 @@ void uiUpdateRelayTest();
 
 /* Return to the Main screen. */
 void uiShowMain();
+#ifdef AEROSENTRY_PANEL
+void uiShowSettings();
+void uiSettingsTick();
+uint32_t uiIdleLogoMs();
+#endif
 void uiShowDryerSetup();
 void uiShowAutoCycle();
 void uiShowClock();

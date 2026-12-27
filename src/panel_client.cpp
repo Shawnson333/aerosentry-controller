@@ -15,6 +15,8 @@ void PanelClient::begin(PanelWriteFn write, uint16_t firstCmdId) {
     _reader.reset();
     _nextId = firstCmdId != 0 ? firstCmdId : 1;
     _lastPollMs = millis() - PANEL_POLL_MS;  // first request at the first update()
+    _haveNetwork = _wifi = false;
+    _requestMs = millis() - NETWORK_REPORT_MS;
     _everHeard = false;
     _status = {};
     _status.chipC = NAN;
@@ -28,6 +30,22 @@ uint16_t PanelClient::newId() {
     _nextId = (uint16_t)(_nextId + 1);
     if (_nextId == 0) _nextId = 1;  // 0 means "no command"
     return id;
+}
+
+bool PanelClient::networkReport(NetworkReport& out) const {
+    if (!_haveNetwork || !linkUp() || _versionBad || millis() - _networkMs >= NETWORK_STALE_MS) return false;
+    out = _network;
+    return true;
+}
+
+void PanelClient::saveNetwork(const NetworkSettings& settings, PanelResultFn result) {
+    NetworkReport current;
+    if (!settings.valid() || !networkReport(current)) {
+        if (result) result(false, "Check settings and controller link.");
+        return;
+    }
+    PanelNetworkSetMsg msg = {newId(), settings};
+    enqueue(PANEL_NETWORK_SET, &msg, sizeof(msg), result, false);
 }
 
 bool PanelClient::linkUp() const {
@@ -62,6 +80,11 @@ void PanelClient::popFront(bool accepted, const char* reason) {
     const Pending p = _queue[0];
     for (uint8_t i = 1; i < _queued; ++i) _queue[i - 1] = _queue[i];
     _queued--;
+    if (p.type == PANEL_NETWORK_SET) {
+        // Never edit the old snapshot again while an updated report is in flight.
+        _haveNetwork = false;
+        _requestMs = millis() - NETWORK_REPORT_MS;
+    }
     if (p.type == PANEL_SETTINGS) {
         bool more = false;
         for (uint8_t i = 0; i < _queued; ++i) more = more || _queue[i].type == PANEL_SETTINGS;
@@ -91,6 +114,11 @@ void PanelClient::update() {
             PanelPollMsg poll = {};
             poll.flags = (int32_t)(_wantDiagUntilMs - millis()) > 0 ? PANEL_POLL_WANT_DIAG : 0;
             poll.lastEventSeen = _lastEventSeen;
+            if (_wifi) poll.flags |= PANEL_POLL_WIFI_CONNECTED;
+            if (millis() - _requestMs >= NETWORK_REPORT_MS) {
+                poll.flags |= PANEL_POLL_WANT_NETWORK;
+                _requestMs = millis();
+            }
             sendFrame(PANEL_POLL, &poll, sizeof(poll));
         }
     }
@@ -107,6 +135,7 @@ void PanelClient::handleFrame(const PanelFrame& f) {
     if (f.type < PANEL_STATUS) return;  // a request: not for the panel
     if (f.version != PANEL_LINK_VERSION) {
         // Alive, but its layouts may differ: show the mismatch, parse nothing. STOP still works.
+        _haveNetwork = false;
         _versionBad = true;
         _everHeard = true;
         _lastStatusMs = millis();
@@ -131,6 +160,13 @@ void PanelClient::handleFrame(const PanelFrame& f) {
             panelLinkCopyText(_message, sizeof(_message), e.text);
             _messageWaiting = true;
         }
+    } else if (f.type == PANEL_NETWORK_STATUS && f.length == sizeof(_network)) {
+        memcpy(&_network, f.payload, sizeof(_network));
+        _network.carrier[sizeof(_network.carrier)-1] = 0;
+        _network.modem[sizeof(_network.modem)-1] = 0;
+        _network.firmware[sizeof(_network.firmware)-1] = 0;
+        _haveNetwork = _network.settings.valid();
+        _networkMs = millis();
     } else if (f.type == PANEL_DIAG && f.length == sizeof(PanelDiagMsg)) {
         static PanelDiagMsg m;
         memcpy(&m, f.payload, sizeof(m));

@@ -57,4 +57,26 @@ static void testSim7080() {
     registered();
     exchange("AT+CNACT?\r", "+CNACT: 0,1,\"10.0.0.1\"\r\nOK\r\n");
     EXPECT(m.state() == State::DataActive && !m.next(now), "failed to reuse active context");
+
+    NetworkSettings settings;
+    m.configure(false, settings, false);
+    boot();
+    exchange("AT+CNACT?\r", "+CNACT: 0,1,\"10.0.0.1\"\r\nOK\r\n");
+    exchange("AT+CNACT=0,0\r", "OK\r\n+APP PDP: 0,DEACTIVE\r\n");
+    now += SIM7080_REPLY_MS;
+    exchange("AT+CNACT?\r", "+CNACT: 0,0,\"0.0.0.0\"\r\nOK\r\n");
+    EXPECT(m.state() == State::Standby, "data not disabled");
+    strcpy(settings.apn, "iot.test");
+    m.configure(true, settings, true);
+    boot();
+    exchange("AT+CEREG?\r", "+CEREG: 0,5\r\nOK\r\n");
+    exchange("AT+COPS?\r", "+COPS: 1,2,\"310410\",7\r\nOK\r\n");
+    exchange("AT+CSQ\r", "+CSQ: 15,99\r\nOK\r\n");
+    exchange("AT+CNCFG?\r", "+CNCFG: 0,1,\"simbase\"\r\nOK\r\n");
+    exchange("AT+CNACT?\r", "+CNACT: 0,0,\"0.0.0.0\"\r\nOK\r\n");
+    exchange("AT+CNCFG=0,1,\"iot.test\"\r", "OK\r\n");
+    exchange("AT+CNCFG?\r", "+CNCFG: 0,1,\"iot.test\"\r\nOK\r\n");
+    exchange("AT+CNACT?\r", "+CNACT: 0,1,\"10.0.0.1\"\r\nOK\r\n");
+    EXPECT(m.state() == State::DataActive && m.ready && m.signalDbm == -83 &&
+           !strcmp(m.carrier,"310410"), "modem report incorrect");
 }

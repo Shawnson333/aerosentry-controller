@@ -43,6 +43,9 @@ void uiService() {
         lastMode = st.mode;
     }
 
+#ifdef AEROSENTRY_PANEL
+    uiSettingsTick();
+#endif
     const char* stopMessage = panelTakeStopMessage();
     if (stopMessage != nullptr) {
         uiShowWarning(stopMessage, [](lv_event_t*) { uiShowMain(); }, "OK");

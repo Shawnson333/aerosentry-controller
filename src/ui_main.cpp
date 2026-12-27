@@ -24,6 +24,12 @@ static lv_obj_t* btnRecharge = nullptr;
 static lv_obj_t* btnEngineHeat = nullptr;
 static lv_obj_t* btnEngineHeatLabel = nullptr;
 static lv_obj_t* btnStop = nullptr;
+#ifdef AEROSENTRY_PANEL
+static lv_obj_t* btnSettings = nullptr;
+static void cbSettings(lv_event_t*) {
+    if (!panelStatus().running) uiShowSettings();
+}
+#endif
 
 static void cbPurge(lv_event_t* e);
 static void cbDryer(lv_event_t* e);
@@ -84,6 +90,9 @@ void uiShowMain() {
         lv_obj_set_style_text_color(dateTimeLabel, lv_color_hex(UI_TEXT_COLOR), 0);
         lv_obj_set_style_text_font(dateTimeLabel, &lv_font_montserrat_20, 0);
 
+#ifdef AEROSENTRY_PANEL
+        btnSettings = makeButton(mainScreen, 20, 86, 66, 58, UI_ACCENT_COLOR, LV_SYMBOL_SETTINGS, cbSettings);
+#endif
         modeLabel = lv_label_create(mainScreen);
         lv_label_set_text(modeLabel, "Mode: Idle");
         lv_obj_align(modeLabel, LV_ALIGN_TOP_MID, 0, 155);
@@ -142,6 +151,10 @@ void uiShowMain() {
 
 void uiSetRunning(bool running) {
     if (btnPurge == nullptr) return;
+#ifdef AEROSENTRY_PANEL
+    if (running) lv_obj_add_flag(btnSettings, LV_OBJ_FLAG_HIDDEN);
+    else lv_obj_clear_flag(btnSettings, LV_OBJ_FLAG_HIDDEN);
+#endif
     if (running) {
         lv_obj_add_flag(btnPurge, LV_OBJ_FLAG_HIDDEN);
         lv_obj_add_flag(btnDryer, LV_OBJ_FLAG_HIDDEN);

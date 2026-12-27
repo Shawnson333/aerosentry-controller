@@ -25,21 +25,32 @@
 #include "panel_power.h"
 #ifdef AEROSENTRY_SIM7080
 #include "sim7080.h"
+#include "panel_network.h"
 static Sim7080 modem;
 
 static void updateModem() {
     const uint32_t now = millis();
+    NetworkReport& net = controllerNetwork();
+    static NetworkSettings previous = net.settings;
+    net.cellWanted = panelCellWanted();
+    modem.configure(net.cellWanted, net.settings, strcmp(previous.apn, net.settings.apn) != 0);
+    previous = net.settings;
     for (unsigned i = 0; i < SIM7080_RX_BUDGET && Serial2.available(); ++i) {
         const int c = Serial2.read();
         if (c < 0) break;
         modem.receive((char)c, now);
     }
     // Drain stale replies before sending, and never wait for TX buffer space.
-    if (!Serial2.available() && Serial2.availableForWrite() >= 32) {
+    if (!Serial2.available() && Serial2.availableForWrite() >= 88) {
         if (const char* command = modem.next(now)) Serial2.print(command);
     } else {
         modem.checkTimeout(now);
     }
+    net.simReady = modem.ready;
+    net.signalDbm = modem.signalDbm;
+    net.dataActive = modem.state() == Sim7080::State::DataActive;
+    strlcpy(net.carrier, modem.carrier, sizeof(net.carrier));
+    strlcpy(net.modem, modem.description(), sizeof(net.modem));
     static Sim7080::State reported = Sim7080::State::Starting;
     if (reported != modem.state()) {
         reported = modem.state();

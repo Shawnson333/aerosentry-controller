@@ -1,7 +1,12 @@
 # RS485 panel link: 8DI-8RO controller <-> Waveshare 4.3 panel (DRAFT, 2026-12-10)
 
-Status: design for the user's OK. Nothing built, nothing flashed. Items marked **[decide]** need the user;
-**[unverified]** items are from Waveshare's wikis only and are checked on the first link bench test.
+## Optional v3 connectivity extension (2026-12-26, source only)
+
+Original design below is historical. Current frame definitions live in common/panel_link.h and include/panel_network.h. No change to existing frame sizes, STOP, command IDs, CRC or ESP-NOW. POLL bit 1 requests NETWORK_STATUS (23, 229 bytes) about once a second. Bit 2 reports panel Wi-Fi association with an IP. EVENT and requested DIAG take priority. A legacy controller ignores these bits. An older panel receives the usual replies.
+
+A compatible panel needs a fresh report (under 4 seconds and link up) before issuing NETWORK_SET (7, 69 bytes). Payload is a 16-bit command ID, cell policy, radio and economy bytes and a 64-byte terminated APN. The controller validates and deduplicates it, refuses during cycles and acknowledges in STATUS. The password and idle logo setting stay on the panel. No command from the internet may use the local panel path.
+
+## Original design
 
 ## 1. Roles
 - **Controller (8DI-8RO)** owns everything that can hurt the hardware: state machine, sensors (I2C), relays

@@ -9,6 +9,39 @@
 #include "config.h"
 #include <Arduino.h>
 #include <math.h>
+#include "panel_network.h"
+#include "radio_link.h"
+#include "sd_log.h"
+#ifdef ARDUINO
+#include <Preferences.h>
+#endif
+
+static NetworkReport network;
+static uint32_t lastWifiMs;
+static bool backupDue;
+NetworkReport& controllerNetwork() { return network; }
+
+bool panelCellWanted() {
+    if (millis() - lastWifiMs >= NETWORK_BACKUP_MS) backupDue = true;
+    return network.settings.cell == CellPolicy::Primary ||
+           (network.settings.cell == CellPolicy::Backup && backupDue);
+}
+
+static const char* applyNetwork(const NetworkSettings& s) {
+    if (!s.valid()) return "Invalid network settings.";
+    panelUpdate();  // A cycle may have started since the previous STATUS.
+    if (panelStatus().running) return "A cycle is running.";
+    if (!network.hasModem && s.cell != CellPolicy::Off) return "Modem firmware required.";
+    if (memcmp(&s, &network.settings, sizeof(s)) == 0) return nullptr;
+#ifdef ARDUINO
+    Preferences prefs;
+    if (!prefs.begin("links", false) || prefs.putBytes("policy", &s, sizeof(s)) != sizeof(s))
+        return "Could not save network settings.";
+#endif
+    network.settings = s;
+    radioLinkEnable(s.radio);
+    return nullptr;
+}
 
 static PanelWriteFn writeOut = nullptr;
 static PanelLinkReader reader;
@@ -226,7 +259,7 @@ static void handleRequest(const PanelFrame& f) {
         Serial.println(F("Panel link back"));
     }
     const bool versionBad = f.version != PANEL_LINK_VERSION;
-    bool wantDiag = false;
+    bool wantDiag = false, wantNetwork = false;
 
     if (f.type == PANEL_STOP) {
         // Acted on whatever the version: STOP must always work.
@@ -248,8 +281,22 @@ static void handleRequest(const PanelFrame& f) {
                 PanelPollMsg p;
                 if (payloadAs(f, p)) {
                     panelSeenEvent = p.lastEventSeen;
+                    wantNetwork = (p.flags & PANEL_POLL_WANT_NETWORK) != 0;
+                    if (p.flags & PANEL_POLL_WIFI_CONNECTED) {
+                        lastWifiMs = millis();
+                        backupDue = false;
+                    }
                     wantDiag = (p.flags & PANEL_POLL_WANT_DIAG) != 0;
                 }
+                break;
+            }
+            case PANEL_NETWORK_SET: {
+                PanelNetworkSetMsg m;
+                if (!payloadAs(f, m) || !m.cmdId || alreadyApplied(m.cmdId)) break;
+                wantNetwork = true;
+                const char* error = applyNetwork(m.settings);
+                setResult(m.cmdId, !error, error);
+                remember();
                 break;
             }
             case PANEL_START: {
@@ -324,10 +371,35 @@ static void handleRequest(const PanelFrame& f) {
     } else if (wantDiag && millis() - lastDiagMs >= PANEL_DIAG_INTERVAL_MS) {
         lastDiagMs = millis();
         sendDiag(f.seq);
+    } else if (wantNetwork) {
+        network.radioRecent = radioLinkRecent();
+        const SdLogStats sd = sdLogStats();
+        network.sdMounted = sd.mounted;
+        network.sdBlocked = sd.blocked;
+        network.sdWritten = sd.bytesWritten;
+        network.sdDropped = sd.droppedLines;
+        send(PANEL_NETWORK_STATUS, f.seq, &network, sizeof(network));
     }
 }
 
 void panelServerBegin(PanelWriteFn write) {
+    network = NetworkReport{};
+    lastWifiMs = millis();
+    backupDue = false;
+    const uint8_t mac[] = REMOTE_BRIDGE_MAC;
+    memcpy(network.bridge, mac, sizeof(network.bridge));
+    panelLinkCopyText(network.firmware, sizeof(network.firmware), FIRMWARE_VERSION);
+#ifdef AEROSENTRY_SIM7080
+    network.hasModem = true;
+#endif
+#ifdef ARDUINO
+    Preferences prefs;
+    NetworkSettings saved;
+    if (prefs.begin("links", true) && prefs.getBytes("policy", &saved, sizeof(saved)) == sizeof(saved)
+        && saved.valid()) network.settings = saved;
+#endif
+    if (!network.hasModem) network.settings.cell = CellPolicy::Off;
+    radioLinkEnable(network.settings.radio);
     writeOut = write;
     reader.reset();
     lastCmdId = 0;

@@ -1,5 +1,11 @@
 # Where we left off (2026-12-26)
 
+## Touchscreen settings (2026-12-26, source only)
+- Owner approved optional RS485 settings/status frames, display-only Wi-Fi joins and focused offline tests/builds. No full simulations. No access to hardware, logs or captures. Wait for explicit permission before flashing, testing or running the live bridge.
+- Idle gear opens Settings. Panel saves one personal Wi-Fi profile locally after obtaining an IP (ordinary NVS, no encryption configured). Controller saves Heltec and cellular policy. Wi-Fi and cellular data default off, Heltec on. Select controller-8di8ro-sim7080 for the wired HAT. Data off deactivates application context 0 only. Backup uses 30 s without panel Wi-Fi, not internet reachability. No internet app link yet. See docs/android/CONNECTIVITY.md.
+- Offline results: 151 focused checks passed (Connectivity 15, SIM7080 106, Panel client 30). Built panel-43, both 8DI-8RO variants and the standalone 4.3. No hardware verification.
+- Pending coordinated update: PC bridge, Heltec radio before controller for ambient, panel-43 and controller together for settings and unlimited Hold. No sensor node change. Before each flash follow identity, commit/push/tag and power isolation rules. Verify display, network provisioning, fallback, modem and SD counters on the bench later. Keep bed saturation, Engine Heat and reset checks pending.
+
 ## Android ambient status (source only)
 - Reviewed origin/android-app a9e658a. Samsung SM-S938U installed per Android handoff. User reports the SIM HAT is now wired, not verified here. No hardware access, bridge restart or flashing in this session.
 - Owner approved extending controller-to-Heltec radio status only. 19-byte 8DI-8RO status carries fresh SHT40 temperature/RH and validity. Updated Heltec accepts legacy 15 and new 19 bytes. Updated tools/remote_bridge.py publishes ambientValid, ambientC and ambientRh in immediate and long-poll GET /api/status. No command or safety changes.
@@ -30,7 +36,7 @@ Current state only. Rules live in `.github/copilot-instructions.md` and `.github
 
 ## Connectivity (2026-12-21)
 - Simbase SIM7080, firmware 1951B16SIM7080, USB 1E0E:9205. Installed signed serial driver only. AT COM7, NMEA COM12, Diagnostics COM13. Two unused interfaces unconfigured. SIM ready. Changed NB-IoT only to LTE-M (CMNB=1), IPv4 APN simbase (CGDCONT 1 and CNCFG 0). Auto registration denied, manual AT&T 310410 succeeded on band 12 (roaming). CNACT=0,1 active, DNS and three pings verified 2026-12-21. Left modem connected with manual AT&T selection, COM7 closed. No laptop network routing. Recheck confirmed LTE CAT-M1 and two more DNS-name pings (353/107 ms). User reports US-only Simbase selection and LTE warning contradicted by live data. MQTT and TLS configuration commands available, no broker session. Only panel and HAT detected via USB. Reconnect, carrier fallback, cost and app integration unverified.
-- See docs/android/CONNECTIVITY.md for proposed cellular and panel Wi-Fi options alongside Heltec. PANEL_START is LOCAL and must never carry internet commands. No Wi-Fi join or packet change approved.
+- See docs/android/CONNECTIVITY.md for proposed cellular and panel Wi-Fi options alongside Heltec. PANEL_START is LOCAL and must never carry internet commands. Display-only Wi-Fi and optional RS485 network messages approved on 2026-12-26. Keep controller ESP-NOW on channel 1.
 - Laptop probe passed both directions via COM7 LTE-M and public test MQTT over verified TLS 1.3 with synthetic data only. Existing loopback /api/status and web page served, local Recharge rejection confirmed. 5,425 cellular TCP payload bytes per trial. Disconnected after two trials. No real controls or private server deployed. See docs/android/CONNECTIVITY.md.
 - Android branch f15972b reports a debug APK built and host checks passed, no live verification. See android-app:docs/android/HANDOFF.md for pending review.
 

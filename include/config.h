@@ -113,6 +113,12 @@
 #define REMOTE_STATUS_INTERVAL_MS   10000UL
 
 /* --- RS485 panel link (docs/RS485_PANEL_LINK.md) --- */
+#define NETWORK_REPORT_MS           1000UL
+#define NETWORK_STALE_MS            4000UL
+#define NETWORK_BACKUP_MS          30000UL
+#define NETWORK_PEER_MS            30000UL
+#define NETWORK_JOIN_MS            20000UL
+#define NETWORK_RETRY_MS           30000UL
 #define PANEL_LOSS_MS               30000UL  // no panel request this long: E01 logged, the cycle carries on
 #define PANEL_DIAG_INTERVAL_MS      1000UL   // Admin lines at most this often (only while the panel asks)
 #define PANEL_CMD_HISTORY           8        // applied command ids remembered: a resent one is never applied twice

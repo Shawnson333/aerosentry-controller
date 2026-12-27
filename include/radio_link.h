@@ -10,3 +10,5 @@ void radioLinkNotePeer(const uint8_t *mac);
 
 /* Apply a queued command on the main loop and send status. */
 void radioLinkUpdate();
+void radioLinkEnable(bool enabled);
+bool radioLinkRecent();

@@ -53,5 +53,10 @@ void uiLogoTick() {
     if (millis() < 20000UL) return;
     const uint32_t touched = displayLastTouchMs();
     const uint32_t idleFor = millis() - (touched == 0 ? 0 : touched);
+#ifdef AEROSENTRY_PANEL
+    const uint32_t timeout = uiIdleLogoMs();
+    if (timeout && idleFor >= timeout) uiShowLogo();
+#else
     if (idleFor >= 180000UL) uiShowLogo();
+#endif
 }

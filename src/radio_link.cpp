@@ -145,7 +145,22 @@ static uint32_t statusKey(const LinkStatus &status) {
            (uint8_t)(status.flags & ~sensorFlags);
 }
 
+static bool radioEnabled = true;
+static uint32_t lastBridgeMs;
+void radioLinkEnable(bool enabled) {
+    portENTER_CRITICAL(&linkMux);
+    radioEnabled = enabled;
+    portEXIT_CRITICAL(&linkMux);
+}
+bool radioLinkRecent() {
+    portENTER_CRITICAL(&linkMux);
+    bool recent = peerKnown && millis() - lastBridgeMs < NETWORK_PEER_MS;
+    portEXIT_CRITICAL(&linkMux);
+    return recent;
+}
+
 static void sendStatus() {
+    if (!radioEnabled) return;
     LinkStatus status;
     buildStatus(status);
     status.sequence = statusSequence++;
@@ -253,6 +268,7 @@ static void applyCommand(const LinkCommand &command, bool fromBridge, const uint
 void radioLinkNotePeer(const uint8_t *mac) {
     if (mac == nullptr || !isBridge(mac)) return;  // only the bridge gets status replies
     portENTER_CRITICAL(&linkMux);
+    lastBridgeMs = millis();
     if (!(peerKnown && memcmp(peerMac, mac, 6) == 0)) {
         memcpy(peerMac, mac, 6);
         peerKnown = true;
@@ -276,6 +292,11 @@ void radioLinkAccept(const uint8_t *mac, const uint8_t *data, int len) {
     }
     radioLinkNotePeer(mac);
     portENTER_CRITICAL(&linkMux);
+    // The preference cannot disable STOP or the paired heater-off path.
+    if (!radioEnabled && incoming.command != REMOTE_STOP && incoming.command != REMOTE_ENGINE_HEAT_OFF) {
+        portEXIT_CRITICAL(&linkMux);
+        return;
+    }
     pendingCommand = incoming;
     pendingFromBridge = fromBridge;
     memcpy(pendingMac, mac, 6);
@@ -308,9 +329,10 @@ void radioLinkUpdate() {
                       strangerMac[0], strangerMac[1], strangerMac[2], strangerMac[3], strangerMac[4],
                       strangerMac[5], (unsigned long)ignored);
     }
-    if (haveCommand) {
+    if (haveCommand && (radioEnabled || command.command == REMOTE_STOP ||
+                        command.command == REMOTE_ENGINE_HEAT_OFF)) {
         applyCommand(command, fromBridge, mac);
-    } else if (peerIsKnown()) {
+    } else if (radioEnabled && peerIsKnown()) {
         LinkStatus status;
         buildStatus(status);
         if (statusKey(status) != lastStatusKey || millis() - lastStatusMs >= REMOTE_STATUS_INTERVAL_MS) {

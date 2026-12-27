@@ -32,7 +32,12 @@ void panelUpdate() {
         if (got == 0) break;
         client.feed(buf, got);
     }
+    client.wifiConnected(PanelNetwork::connected());
     client.update();
+}
+bool panelNetworkReport(NetworkReport& out) { return client.networkReport(out); }
+void panelNetworkSave(const NetworkSettings& settings, PanelResultFn result) {
+    client.saveNetwork(settings, result);
 }
 const PanelStatus& panelStatus() { return client.status(); }
 void panelDiag(PanelDiag& out) { client.diag(out); }
@@ -61,6 +66,7 @@ void setup() {
     // A controller reply can be over 1 kB; the default 256-byte buffer would overflow during a slow LVGL pass.
     Serial1.setRxBufferSize(4096);
     Serial1.begin(PANEL_RS485_BAUD, SERIAL_8N1, PANEL_RS485_RX_PIN, PANEL_RS485_TX_PIN);
+    PanelNetwork::begin();
     client.begin(rs485Write, (uint16_t)(esp_random() | 1));  // random first id: see PanelClient::begin
     Serial.printf("RS485 on RX %d TX %d, %lu baud\n", PANEL_RS485_RX_PIN, PANEL_RS485_TX_PIN,
                   (unsigned long)PANEL_RS485_BAUD);
@@ -82,6 +88,7 @@ void setup() {
 
 void loop() {
     panelUpdate();
+    PanelNetwork::update();
     if (lvglReady) {
         uiService();
         uiLoop();

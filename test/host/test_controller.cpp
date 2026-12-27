@@ -1188,6 +1188,8 @@ static void testPanelClientLinkLoss() {
     hostCableCut = true;
     runFor(p, PANEL_LINK_LOST_MS + 500);
     EXPECT(!hostClient.linkUp(), "link still up with the cable cut");
+    NetworkReport disconnected;
+    EXPECT(!hostClient.networkReport(disconnected), "network controls still enabled after link loss");
     EXPECT(strcmp(hostClient.status().statusText, "No link to the controller") == 0, "status: %s",
            hostClient.status().statusText);
     EXPECT(!hostClient.status().toShownOk, "old humidity still shown as valid");

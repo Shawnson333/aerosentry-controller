@@ -12,7 +12,7 @@
    4.3's boot text, a half frame after a reset) is thrown away at the next 0x00.
 
    The panel starts every exchange (one request per poll); the controller
-   answers each request with a STATUS frame, followed by one EVENT or DIAG frame
+   answers each request with a STATUS frame, followed by one EVENT, DIAG or NETWORK_STATUS frame
    when one is due. Never renumber a type, a command or an action: both boards
    must agree, and a STOP must still work between mismatched versions.
    ======================================================================== */
@@ -35,9 +35,11 @@ enum PanelFrameType : uint8_t {
     PANEL_ADMIN    = 5,
     PANEL_ENGINE_HEAT = 6,  // version 3: start or stop Engine Heat
     // Controller -> panel
+    PANEL_NETWORK_SET = 7, // optional v3 extension, only after NETWORK_STATUS
     PANEL_STATUS   = 20,
     PANEL_EVENT    = 21,
     PANEL_DIAG     = 22,
+    PANEL_NETWORK_STATUS = 23,
 };
 
 enum PanelStartCode : uint8_t {
@@ -61,6 +63,8 @@ enum PanelEngineHeatAction : uint8_t {
     PANEL_EH_STOP  = 2,
 };
 
+#define PANEL_POLL_WANT_NETWORK 0x02
+#define PANEL_POLL_WIFI_CONNECTED 0x04
 #define PANEL_POLL_WANT_DIAG    0x01
 
 /* Result of the last command, carried in every STATUS. */

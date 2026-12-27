@@ -1530,3 +1530,9 @@ Commits f26ea48..HEAD on v1-beta (local, not pushed). Panel (COM4) AND controlle
 - Owner approved extending only 8DI-8RO status to the Heltec bridge. LinkStatusAmbient preserves the 15-byte base, adds validity in flags2 bit 4 and signed tenths of C plus hundredths of RH. Controller checks ambientReady(), range and finiteness. Heltec handles negative temperatures and legacy packets. Command and sensor packet formats unchanged.
 - PC bridge accepts both USB formats and publishes ambientValid, ambientC and ambientRh on ordinary and long-poll status. Invalid or unavailable pairs clear together on receipt, disconnect or 15 s silence. No ambient holdover. No changes to safety or control logic.
 - Host results 322 8DI-8RO, 1009 legacy, 32 Python tests passed. Heltec radio, both controllers and legacy display built. No hardware, live bridge, app or sensor verification. Deployment order and secondary gaps in docs/android/HANDOFF.md.
+
+## 2026-12-26 - Panel settings and local network configuration (unflashed)
+
+- Owner approved display-only Wi-Fi, optional RS485 messages and focused offline checks. Idle gear opens local settings. One personal Wi-Fi profile in panel NVS. Date/time, idle logo time, device and SD information. No new remote commands. Controller ESP-NOW remains separate.
+- Optional v3 messages 7 and 23 carry policy and status including write counters. Controller declines saves while running. Heltec disabled still accepts STOP and paired heat-off. Cellular defaults off. SIM7080 builds manage context 0, operator and signal, APN edits and optional backup after 30 s without panel Wi-Fi. No cloud service or carrier usage meter.
+- 15 connectivity, 106 SIM7080 and 30 panel client checks passed. Corrected a save race by refreshing cycle state before checking it. No full simulations. Touch layout, Wi-Fi, live modem, power, data costs, SD and app transport remain unverified. See docs/android/CONNECTIVITY.md.

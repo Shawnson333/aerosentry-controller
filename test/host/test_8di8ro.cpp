@@ -779,6 +779,59 @@ static void testEngineHeatFromPanelAndRemote() {
     EXPECT(!engineRelay() && !engineHeatActive(), "remote off did not end it");
 }
 
+static void testConnectivity() {
+    reset("Connectivity settings, fallback, radio and STOP");
+    if (skipping) return;
+    Plant8 p;
+    p.useClient = true;
+    NetworkReport report;
+    EXPECT(!client.networkReport(report), "claimed a report before hearing from controller");
+    runFor(p, 3000);
+    EXPECT(client.networkReport(report) && report.settings.radio && !report.hasModem, "missing defaults");
+    EXPECT(!validApn("a\rAT") && !validApn("a..b") && !validApn("") && !validApn("-sim")
+        && validApn("iot-1.test") && !validPersonalKey("short") && validPersonalKey("abcde f!"), "validation");
+    NetworkSettings changes;
+    changes.radio = 0;
+    changes.cell = CellPolicy::Backup;
+    client.saveNetwork(changes, nullptr);
+    runFor(p, 1500);
+    EXPECT(controllerNetwork().settings.radio, "accepted cell without modem");
+    controllerNetwork().hasModem = true;
+    client.wifiConnected(true);
+    client.saveNetwork(changes, nullptr);
+    runFor(p, 2500);
+    EXPECT(client.networkReport(report) && !report.settings.radio && report.hasModem &&
+           report.settings.cell == CellPolicy::Backup && !panelCellWanted(), "settings round trip");
+    client.wifiConnected(false);
+    runFor(p, NETWORK_BACKUP_MS - 1000);
+    EXPECT(!panelCellWanted(), "early fallback");
+    runFor(p, 1500);
+    EXPECT(panelCellWanted(), "missed fallback");
+    client.wifiConnected(true);
+    runFor(p, 500);
+    EXPECT(!panelCellWanted(), "did not return to Wi-Fi");
+    sendHeatRemote(BRIDGE_MAC8, REMOTE_ENGINE_HEAT_ON);
+    runFor(p, 1000);
+    EXPECT(!engineHeatActive(), "radio started heat while disabled");
+    client.engineHeatStart(heatSettings(EngineHeatKind::HOLD, 5, 1, false, 40), nullptr);
+    runFor(p, 1500);
+    EXPECT(engineRelay(), "local engine heat blocked");
+    sendHeatRemote(BRIDGE_MAC8, REMOTE_ENGINE_HEAT_OFF);
+    runFor(p, 1000);
+    EXPECT(!engineHeatActive(), "heater-off blocked");
+    EXPECT(stateMachine.command(Command::START_PURGE), "local purge blocked");
+    changes.radio = 1;
+    client.saveNetwork(changes, nullptr);
+    runFor(p, 1000);
+    EXPECT(!controllerNetwork().settings.radio, "saved while running");
+    sendHeatRemote(STRANGER_MAC8, REMOTE_STOP);
+    runFor(p, 1500);
+    EXPECT(stateMachine.mode() == SystemMode::IDLE, "STOP blocked");
+    p.useClient = false;
+    runFor(p, NETWORK_STALE_MS+1000);
+    EXPECT(!client.networkReport(report), "stale report");
+}
+
 #include "test_sim7080.inc"
 #include "test_sd.inc"
 #include "test_runs.inc"
@@ -811,6 +864,7 @@ int main(int argc, char** argv) {
     testEngineHeatAmbientLost();
     testEngineHeatBlockedInRecharge();
     testEngineHeatFromPanelAndRemote();
+    testConnectivity();
     testSim7080();
     testSdReadback();
     testSdNoCardThenCard();
