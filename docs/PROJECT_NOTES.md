@@ -1536,3 +1536,7 @@ Commits f26ea48..HEAD on v1-beta (local, not pushed). Panel (COM4) AND controlle
 - Owner approved display-only Wi-Fi, optional RS485 messages and focused offline checks. Idle gear opens local settings. One personal Wi-Fi profile in panel NVS. Date/time, idle logo time, device and SD information. No new remote commands. Controller ESP-NOW remains separate.
 - Optional v3 messages 7 and 23 carry policy and status including write counters. Controller declines saves while running. Heltec disabled still accepts STOP and paired heat-off. Cellular defaults off. SIM7080 builds manage context 0, operator and signal, APN edits and optional backup after 30 s without panel Wi-Fi. No cloud service or carrier usage meter.
 - 15 connectivity, 106 SIM7080 and 30 panel client checks passed. Corrected a save race by refreshing cycle state before checking it. No full simulations. Touch layout, Wi-Fi, live modem, power, data costs, SD and app transport remain unverified. See docs/android/CONNECTIVITY.md.
+
+## 2026-12-26 - SIM7080 blank profile recovery
+- Flashed Heltec, panel and controller at 37fa74f. AT&T LTE-M and 62 ms hostname ping confirmed via USB after restoring factory-empty CNCFG profile 0. Controller boot reported E08.
+- Restore only recognized empty profiles automatically with inactive context and mandatory readback. Report UART byte counts on state changes. 138 focused checks and SIM controller build passed. Real wired recovery and unattended power-up unverified.

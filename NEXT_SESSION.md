@@ -1,15 +1,28 @@
 # Where we left off (2026-12-26)
 
-## Touchscreen settings (2026-12-26, source only)
+## SIM7080 follow-up 2026-12-26
+- Owner confirmed HAT 40-pin header and USB-only HAT power, panel USB unplugged, AC off. Controller USB COM11. Initial capture reset pulse did not restart it. USB reset via esptool read_mac succeeded. Captures sim-boot-20261226-223829 and -223911 ended. Idle, relays off, SD ready, E08 UART no reply. E01/E02 as expected with panel disconnected.
+- COM7 confirmed SIM ready. Restored empty application profile 0 to IPv4 simbase and activated it via modem USB. AT&T LTE-M, successful 16-byte ping to example.com 62 ms. UART autobaud, no flow control. Controller data policy remains Off and will release the context when UART works.
+- New SIM firmware restores factory-empty profile 0 after checking inactive context and verifies readback. Logs byte counts on state changes. 138 focused checks and controller-8di8ro-sim7080 build passed. No full sims. Controller-only flash and startup capture approved for this session.
+
+## SIM bench 2026-12-26 after flashing
+- Owner connected HAT USB and used PWRKEY. AC off, controller USB COM11, panel USB unplugged, HAT 5 V lead disconnected per last setup. COM7 read-only queries found SIM ready, initially NO SERVICE then AT&T LTE CAT-M1 roaming CEREG 0,5 and CGATT 1. All CNACT contexts inactive. CGDCONT 1 IP simbase retained but CNCFG 0 blank (0,0,""). Current firmware only writes on an APN edit and can report E12 on enable. No settings changes, activation or reset in this check.
+- Authorized COM11 capture captures/sim-uart-20261226-223101.txt ended after 45 s, read, no modem transition. UART unverified. Check Settings > Connectivity > Cellular for SIM ready and Data off before enabling. No captures running. Further operations need authorization.
+
+## Deployment 2026-12-26
+- All three flashed at 37fa74f, USB identities checked, upload hashes verified and devices re-enumerated. Pushed tags flash-heltec-bridge-2026-12-26 (COM6), flash-panel-2026-12-26 (COM4), flash-controller-2026-12-26 (COM11, controller-8di8ro-sim7080). No HAT or sensor node firmware change.
+- PC bridge restarted hidden after Heltec update, listener PID 14692 on loopback and Tailscale port 8080 at last check. No captures started. HAT was unpowered during flash. See subsequent SIM bench above.
+
+## Touchscreen settings (2026-12-26, flashed)
 - Owner approved optional RS485 settings/status frames, display-only Wi-Fi joins and focused offline tests/builds. No full simulations. No access to hardware, logs or captures. Wait for explicit permission before flashing, testing or running the live bridge.
 - Idle gear opens Settings. Panel saves one personal Wi-Fi profile locally after obtaining an IP (ordinary NVS, no encryption configured). Controller saves Heltec and cellular policy. Wi-Fi and cellular data default off, Heltec on. Select controller-8di8ro-sim7080 for the wired HAT. Data off deactivates application context 0 only. Backup uses 30 s without panel Wi-Fi, not internet reachability. No internet app link yet. See docs/android/CONNECTIVITY.md.
 - Offline results: 151 focused checks passed (Connectivity 15, SIM7080 106, Panel client 30). Built panel-43, both 8DI-8RO variants and the standalone 4.3. No hardware verification.
-- Pending coordinated update: PC bridge, Heltec radio before controller for ambient, panel-43 and controller together for settings and unlimited Hold. No sensor node change. Before each flash follow identity, commit/push/tag and power isolation rules. Verify display, network provisioning, fallback, modem and SD counters on the bench later. Keep bed saturation, Engine Heat and reset checks pending.
+- Verify display, network provisioning, fallback, modem and SD counters on the bench later. Keep bed saturation, Engine Heat and reset checks pending.
 
-## Android ambient status (source only)
+## Android ambient status (flashed, live verification pending)
 - Reviewed origin/android-app a9e658a. Samsung SM-S938U installed per Android handoff. User reports the SIM HAT is now wired, not verified here. No hardware access, bridge restart or flashing in this session.
 - Owner approved extending controller-to-Heltec radio status only. 19-byte 8DI-8RO status carries fresh SHT40 temperature/RH and validity. Updated Heltec accepts legacy 15 and new 19 bytes. Updated tools/remote_bridge.py publishes ambientValid, ambientC and ambientRh in immediate and long-poll GET /api/status. No command or safety changes.
-- Pending authorization: restart updated PC bridge first, flash Heltec radio before controller (old receiver ignores 19 bytes), verify Android against panel. No ambient change for panel or sensor node. Earlier unlimited Engine Heat UI remains separate and unflashed. Choose standard vs opt-in SIM7080 controller explicitly before deployment. See docs/android/HANDOFF.md. Physical probe and end-to-end live transport unverified.
+- Pending verification of Android against panel. See docs/android/HANDOFF.md. Physical probe and end-to-end live transport unverified.
 - Offline passed 322 8DI-8RO checks, 1009 legacy checks, 32 Python tests and four firmware builds including Heltec radio and both 8DI-8RO variants.
 
 - Connectivity decision 2026-12-22: standalone, optional Heltec, display Wi-Fi, and SIM7080 directly on relay controller without an adapter. Owner approved GPIO43 TX / GPIO44 RX for the opt-in controller-8di8ro-sim7080 build and host checks only. Controller header 13 to H1 pin 5 RXD, 15 to H1 pin 6 TXD, 11 GND to H1 pin 4. HAT translator 3.3 V. First bench use HAT USB power alone, no controller 5 V wire. No hardware operations or flashing authorized. Check power and unattended startup. See docs/android/CONNECTIVITY.md.
@@ -17,7 +30,7 @@
 Current state only. Rules live in `.github/copilot-instructions.md` and `.github/instructions/`; history and numbers in `docs/PROJECT_NOTES.md`
 (read only the 2026-12-16 and 2026-12-17 entries unless more is needed). Branch `v1-beta`; check git status and HEAD for local changes. No hardware action is authorized by this handoff.
 
-## State: all three boards flashed (tags flash-controller-2026-12-18, flash-panel-2026-12-17, flash-heltec-bridge-2026-12-16)
+## Previous verified baseline (Dec 16-18, superseded by Dec 26 flash above)
 - **Controller** (env `controller-8di8ro`, COM11, USB serial E8:F6:0A:D7:15:A4), **panel** (env `panel-43`, COM4, 94:A9:90:DF:BB:54), **Heltec bridge** (`nodes/heltec-radio`, COM6, 10:BD:A3:5A:7C:94; the board on COM10, F8:5B:..., is a different Heltec). Link version 3.
 - **Flashed features and verification status** (details in PROJECT_NOTES 2026-12-16):
   - Purge 1 h maximum (S25).
@@ -27,10 +40,10 @@ Current state only. Rules live in `.github/copilot-instructions.md` and `.github
   - Main screen redone: 2x2 grid (Purge, Dryer / Recharge, Engine Heat), From Engine top left and To Engine top right with the percent centred under the name, no diag or idle sensor-status line; Admin diag toggle removed. User confirmed the layout looks good.
 - **Remote link:** the first Heltec plugged in was the wrong one. The controller hears the bridge (beacons) and the bridge prints STATUS lines with the new keys. The phone page needs `tools/remote_bridge.py` running on the PC (it was started hidden tonight with `python -u tools/remote_bridge.py`; logs `captures/remote_bridge_out.txt`; restart it after a PC restart). Phone URL (Tailscale): http://100.110.107.102:8080/ . The command path (start/stop from the phone) is still untested.
 
-## Pending Engine Heat update (2026-12-22, source only)
-- User confirmed the 42 F armed behavior was correct. On and hold now offers Run until stopped. Existing 1-24 h choice remains. The provisional unlimited hold requires a local start and ends on restart or Stop Heat. Confirm restart and remote preferences. A separate value in the existing indefinite byte prevents old hidden Below flags from enabling unlimited hold. Update both panel and controller together before use. Engine Heat subset passed 59 checks and the full 8DI-8RO simulation passed. Neither board flashed with these edits.
+## Engine Heat update (flashed Dec 26, bench pending)
+- User confirmed the 42 F armed behavior was correct. On and hold now offers Run until stopped. Existing 1-24 h choice remains. The provisional unlimited hold requires a local start and ends on restart or Stop Heat. Confirm restart and remote preferences. A separate value in the existing indefinite byte prevents old hidden Below flags from enabling unlimited hold. Update both panel and controller together before use. Engine Heat subset passed 59 checks and the full 8DI-8RO simulation passed. Both flashed Dec 26.
 
-## Direct SIM7080 (2026-12-22, source only)
+## Direct SIM7080 (controller flashed Dec 26, HAT unpowered)
 - Separate controller-8di8ro-sim7080 environment uses Serial2 at 115200. Polls for SIM7080 identity, SIM ready, registration, profile 0 (Simbase IPv4) and context state. Can activate inactive profile 0. No operator override, modem power control, broker traffic or cloud commands. Modem events E08-E13. The regular controller build leaves these pins alone. Host checks passed (70 modem, 295 full 8DI-8RO, 1007 single board). Standard and SIM7080 controllers, panel-43 and waveshare-esp32-s3-touch-lcd-43 built successfully.
 - Bench pending after owner authorization. Verify actual header revision and modem UART first. Check boot output, PWRKEY after power loss, operator retention, data session, relay and sensor timing. Verify controller 5 V budget separately. No AWS account provisioned here. Hardware status still as listed above.
 

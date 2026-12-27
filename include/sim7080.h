@@ -7,7 +7,7 @@
 #include <string.h>
 
 // One outstanding AT transaction. No blocking reads, unsolicited command dispatch,
-// credential logging, operator selection or writes to the SIM. Only a local APN edit permits a profile 0 write.
+// credential logging, operator selection or writes to the SIM. Recover a factory-empty profile 0 or apply a local APN edit.
 class Sim7080 {
 public:
     enum class State { Starting, NoReply, WrongModel, SimLocked, Searching, Denied,
@@ -17,8 +17,8 @@ public:
     char carrier[24] = {};
     int8_t signalDbm = 0;
 
-    // Finish outstanding transactions before changing direction. Never rewrite
-    // a mismatched modem on boot or merely because the network was lost.
+    // Finish outstanding transactions before changing direction. A populated profile
+    // can only be replaced by an explicit local APN edit.
     void configure(bool enable, const NetworkSettings& s, bool editApn) {
         if (!s.valid()) return;
         detailed = true;
@@ -77,7 +77,9 @@ public:
                 snprintf(command, sizeof(command), "AT+CNCFG=0,1,\"%s\"\r", apn);
                 return command;
             case Deactivate: return "AT+CNACT=0,0\r";
-            case Profile: return "AT+CNCFG?\r";
+            case Profile:
+                blank = seenProfile = duplicateProfile = false;
+                return "AT+CNCFG?\r";
             case Context: return "AT+CNACT?\r";
             case Activate: return "AT+CNACT=0,1\r";
         }
@@ -132,6 +134,12 @@ public:
             if (sscanf(line+6, "%d", &rssi) == 1 && rssi >= 0 && rssi <= 31)
                 signalDbm = -113 + 2*rssi;
         } else if (step == Profile) {
+            if (strncmp(line, "+CNCFG: 0,", 10)) return;
+            duplicateProfile |= seenProfile;
+            seenProfile = true;
+            // SIM7080 returns empty user/password and auth fields after power loss.
+            blank = !strcmp(line, "+CNCFG: 0,0,\"\",\"\",\"\",0") ||
+                    !strcmp(line, "+CNCFG: 0,0,\"\"");
             char expected[88];
             const size_t n = snprintf(expected, sizeof(expected), "+CNCFG: 0,1,\"%s\"", apn);
             matched |= !strncmp(line, expected, n) && (!line[n] || line[n] == ',');
@@ -145,7 +153,8 @@ private:
     enum Step { Probe, Model, Sim, Registration, Profile, Context, Activate, Deactivate,
                 Operator, Signal, WriteProfile };
     bool wanted = true, detailed = false, economy = false, allowWrite = false, restart = false;
-    bool changingProfile = false;
+    bool changingProfile = false, verifying = false;
+    bool blank = false, seenProfile = false, duplicateProfile = false;
     char apn[APN_CAPACITY] = "simbase", command[88] = {};
     uint32_t healthMs() const { return economy ? SIM7080_HEALTH_MS * 3 : SIM7080_HEALTH_MS; }
     Step step = Probe;
@@ -162,7 +171,7 @@ private:
             carrier[0] = 0;
             ready = result == State::Searching || result == State::Denied || result == State::WrongProfile;
         }
-        changingProfile = false;
+        changingProfile = verifying = false;
         status = result;
         waiting = attempted = false;
         step = Probe;
@@ -202,24 +211,32 @@ private:
             case Signal: step = Profile; break;
             case WriteProfile:
                 changingProfile = attempted = false;
+                verifying = true;
                 step = Profile;
                 break;
             case Profile:
-                if (matched) {
-                    step = Context;
-                    allowWrite = false;
-                } else if (allowWrite) {
+                if (!seenProfile || duplicateProfile || (verifying && !matched)) {
+                    retry(State::WrongProfile, now, SIM7080_HEALTH_MS);
+                } else if (matched) {
+                    allowWrite = verifying = false;
+                    if (wanted) step = Context;
+                    else retry(State::Standby, now, healthMs());
+                } else if (allowWrite || blank) {
                     changingProfile = true;
-                    step = Context;
-                }
-                else retry(State::WrongProfile, now, SIM7080_HEALTH_MS);
+                    // Off has already verified an inactive context before querying the APN.
+                    step = wanted ? Context : WriteProfile;
+                } else retry(State::WrongProfile, now, SIM7080_HEALTH_MS);
                 break;
             case Context:
                 if (!wanted || changingProfile) {
                     if (inactive && !matched) {
                         if (changingProfile) step = WriteProfile;
-                        else retry(State::Standby, now, healthMs());
-                    } else if (matched && !inactive && !attempted) step = Deactivate;
+                        else step = Profile;
+                    } else if (matched && !inactive && !attempted && (!wanted || allowWrite)) {
+                        step = Deactivate;
+                    } else if (matched && wanted && changingProfile) {
+                        retry(State::WrongProfile, now, SIM7080_HEALTH_MS);
+                    }
                     else retry(State::DataDown, now, SIM7080_BACKOFF_MS);
                 } else if (matched && !inactive) retry(State::DataActive, now, healthMs());
                 else if (inactive && !matched && !attempted) {

@@ -32,17 +32,19 @@ static void updateModem() {
     const uint32_t now = millis();
     NetworkReport& net = controllerNetwork();
     static NetworkSettings previous = net.settings;
+    static unsigned long txBytes = 0, rxBytes = 0;
     net.cellWanted = panelCellWanted();
     modem.configure(net.cellWanted, net.settings, strcmp(previous.apn, net.settings.apn) != 0);
     previous = net.settings;
     for (unsigned i = 0; i < SIM7080_RX_BUDGET && Serial2.available(); ++i) {
         const int c = Serial2.read();
         if (c < 0) break;
+        ++rxBytes;
         modem.receive((char)c, now);
     }
     // Drain stale replies before sending, and never wait for TX buffer space.
     if (!Serial2.available() && Serial2.availableForWrite() >= 88) {
-        if (const char* command = modem.next(now)) Serial2.print(command);
+        if (const char* command = modem.next(now)) txBytes += Serial2.print(command);
     } else {
         modem.checkTimeout(now);
     }
@@ -55,6 +57,7 @@ static void updateModem() {
     if (reported != modem.state()) {
         reported = modem.state();
         Serial.println(modem.description());
+        Serial.printf("SIM7080 UART2 since boot: TX %lu bytes, RX %lu bytes\n", txBytes, rxBytes);
     }
 }
 #endif
