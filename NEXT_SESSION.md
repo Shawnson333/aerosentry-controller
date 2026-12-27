@@ -1,12 +1,16 @@
 # Where we left off (2026-12-26)
 
+## Latest bench - 2026-12-26
+- Controller ONLY reflashed 16fc246 (flash-controller-2026-12-26-2). Heltec and panel remain at 37fa74f. Post-flash authorized capture captures/sim-boot-20261226-224218.txt finished, no captures running. Controller idle, relays off, SD ready. HAT 40-pin UART verified TX 63 RX 460 bytes. Data Off correctly released profile 0. COM7 confirmed inactive context, simbase APN retained, AT&T LTE-M registered. USB ping verified before this flash. Earlier E08 cause unresolved. No changes to wiring.
+- Not yet proven on hardware: automatic empty-profile recovery after HAT power loss, unattended PWRKEY, panel-initiated activation, cloud and app transport. Last owner setup AC off, controller + HAT separately USB powered, 5 V lead disconnected and panel USB unplugged. Wait for explicit approval before further bench operations.
+
 ## SIM7080 follow-up 2026-12-26
 - Owner confirmed HAT 40-pin header and USB-only HAT power, panel USB unplugged, AC off. Controller USB COM11. Initial capture reset pulse did not restart it. USB reset via esptool read_mac succeeded. Captures sim-boot-20261226-223829 and -223911 ended. Idle, relays off, SD ready, E08 UART no reply. E01/E02 as expected with panel disconnected.
 - COM7 confirmed SIM ready. Restored empty application profile 0 to IPv4 simbase and activated it via modem USB. AT&T LTE-M, successful 16-byte ping to example.com 62 ms. UART autobaud, no flow control. Controller data policy remains Off and will release the context when UART works.
-- New SIM firmware restores factory-empty profile 0 after checking inactive context and verifies readback. Logs byte counts on state changes. 138 focused checks and controller-8di8ro-sim7080 build passed. No full sims. Controller-only flash and startup capture approved for this session.
+- New SIM firmware restores factory-empty profile 0 after checking inactive context and verifies readback. Logs byte counts on state changes. 138 focused checks and controller-8di8ro-sim7080 build passed. No full sims. Controller-only flash and startup capture completed.
 
 ## SIM bench 2026-12-26 after flashing
-- Owner connected HAT USB and used PWRKEY. AC off, controller USB COM11, panel USB unplugged, HAT 5 V lead disconnected per last setup. COM7 read-only queries found SIM ready, initially NO SERVICE then AT&T LTE CAT-M1 roaming CEREG 0,5 and CGATT 1. All CNACT contexts inactive. CGDCONT 1 IP simbase retained but CNCFG 0 blank (0,0,""). Current firmware only writes on an APN edit and can report E12 on enable. No settings changes, activation or reset in this check.
+- Owner connected HAT USB and used PWRKEY. AC off, controller USB COM11, panel USB unplugged, HAT 5 V lead disconnected per last setup. COM7 read-only queries found SIM ready, initially NO SERVICE then AT&T LTE CAT-M1 roaming CEREG 0,5 and CGATT 1. All CNACT contexts inactive. CGDCONT 1 IP simbase retained but CNCFG 0 blank (0,0,""). The initial build only wrote on APN edits. Superseded by 16fc246. No settings changes, activation or reset in this check.
 - Authorized COM11 capture captures/sim-uart-20261226-223101.txt ended after 45 s, read, no modem transition. UART unverified. Check Settings > Connectivity > Cellular for SIM ready and Data off before enabling. No captures running. Further operations need authorization.
 
 ## Deployment 2026-12-26
