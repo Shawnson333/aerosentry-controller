@@ -214,6 +214,14 @@ static bool payloadAs(const PanelFrame& f, T& out) {
 
 static void handleAdmin(const PanelAdminMsg& a) {
     switch (a.action) {
+        case PANEL_ADMIN_BENCH_PURGE:
+            if (a.arg < 1 || a.arg > BENCH_PURGE_MAX_HOURS) {
+                setResult(a.cmdId, false, "Invalid bench Purge duration.");
+                break;
+            }
+            lastCmdId = a.cmdId;
+            panelBenchPurge((uint8_t)a.arg, startResult);
+            break;
         case PANEL_ADMIN_END_CYCLE:
             panelEndCycle();
             setResult(a.cmdId, true, nullptr);

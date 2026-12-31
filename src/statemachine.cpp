@@ -320,6 +320,7 @@ StateMachine::StateMachine()
 void StateMachine::begin() {
     _mode = SystemMode::IDLE;
     _pendingCmd = Command::NONE;
+    _benchHours = _pendingBenchHours = 0;
     _stopMessage = nullptr;
     _pumpOn = false;
     _heaterOn = false;
@@ -364,6 +365,8 @@ bool StateMachine::handleCommand() {
     if (_pendingCmd == Command::NONE) return false;
     Command cmd = _pendingCmd;
     const CommandSource source = _pendingSource;
+    const uint8_t benchHours = _pendingBenchHours;
+    _pendingBenchHours = 0;
     _pendingCmd = Command::NONE;
     _pendingSource = CommandSource::LOCAL;
     if (cmd == Command::STOP || cmd == Command::STOP_REMOTE) {
@@ -398,7 +401,11 @@ bool StateMachine::handleCommand() {
         enterMode(SystemMode::RECHARGE);
         return true;
     }
-    if (cmd == Command::START_PURGE) enterMode(SystemMode::PURGE);
+    if (cmd == Command::START_PURGE) {
+        _benchHours = source == CommandSource::LOCAL ? benchHours : 0;
+        enterMode(SystemMode::PURGE);
+        if (_benchHours) Serial.printf("Admin bench Purge: %u h\n", (unsigned)_benchHours);
+    }
     else if (cmd == Command::START_DRYER_MANUAL) {
         _autoQuickCycles = 0;
         enterMode(SystemMode::DRYER_MANUAL);
@@ -426,6 +433,12 @@ void StateMachine::update() {
         applyOutputs();
         return;
     }
+    // Enforce the bench deadline even while sensor dropout holds the pump on.
+    if (_mode == SystemMode::PURGE && _benchHours && millis() - _modeStartTime >= benchLimitMs()) {
+        char detail[64];
+        snprintf(detail, sizeof(detail), "Bench Purge reached its %u h limit.", (unsigned)_benchHours);
+        stopWith(StopReason::PURGE_MAX_TIME, detail);
+    }
     if (_mode != SystemMode::IDLE) {
         const bool sensorsOk = sensorsOkForMode();
         // Sensor dropout grace. The sensor node sends on ESP-NOW broadcast, which has no
@@ -445,7 +458,9 @@ void StateMachine::update() {
 #ifdef AEROSENTRY_BOARD_8DI8RO
         if (_sensorLost && !_rechargeFailure && _resetsThisCycle < SENSOR_RESET_MAX_PER_CYCLE &&
             millis() - _sensorLostSinceMs >= SENSOR_RESET_AFTER_MS) {
-            planRecoveryReset();  // restarts the chip; does not return on the board
+            // A recovery restart would lose the bench deadline. End this test instead.
+            if (_benchHours) stopWith(sensorLossReason());
+            else planRecoveryReset();
             return;
         }
 #endif
@@ -558,6 +573,16 @@ bool StateMachine::ventSensorOk() const {
 #endif
 }
 
+const char* StateMachine::startBenchPurge(uint8_t hours) {
+    if (!hours || hours > BENCH_PURGE_MAX_HOURS) return "Invalid bench Purge duration.";
+    if (_pendingCmd != Command::NONE) return "Another command is pending.";
+    const char* block = startBlockReason(Command::START_PURGE);
+    if (block) return block;
+    if (!command(Command::START_PURGE)) return "Unable to start Purge.";
+    _pendingBenchHours = hours;
+    return nullptr;
+}
+
 bool StateMachine::command(Command cmd, CommandSource source) {
     if (cmd == Command::NONE) return false;
     const bool stop = cmd == Command::STOP || cmd == Command::STOP_REMOTE || cmd == Command::STOP_ADMIN ||
@@ -566,6 +591,7 @@ bool StateMachine::command(Command cmd, CommandSource source) {
         Serial.println(startBlockReason(cmd, source));
         return false;
     }
+    _pendingBenchHours = 0;
     _pendingCmd = cmd;
     _pendingSource = source;
     return true;
@@ -696,6 +722,7 @@ void StateMachine::stopWith(StopReason reason, const char* detail, bool afterCoo
     setValve(false);
     _inGracePeriod = false;
     _pendingCmd = Command::NONE;
+    _benchHours = _pendingBenchHours = 0;
     _sensorLost = false;
     _autoRechargeArmed = false;
     resetSaturation();
@@ -744,7 +771,7 @@ void StateMachine::updatePurge() {
         systemClockSavePurge();
         Serial.printf("Purge qualified after %lu seconds\n", (unsigned long)(PURGE_QUALIFY_MS / 1000UL));
     }
-    if (millis() - _modeStartTime >= PURGE_MAX_MS) stopWith(StopReason::PURGE_MAX_TIME);
+    if (!_benchHours && millis() - _modeStartTime >= PURGE_MAX_MS) stopWith(StopReason::PURGE_MAX_TIME);
 }
 
 void StateMachine::updateManual() {
@@ -2312,7 +2339,11 @@ const char* StateMachine::statusText() const {
 
     switch (_mode) {
         case SystemMode::PURGE:
-            snprintf(buf, sizeof(buf), "Watching To-Engine, %.0f%% limit", SAT_LIMIT_RH);
+            if (_benchHours) {
+                const uint32_t elapsed = millis() - _modeStartTime;
+                formatDuration(remain, sizeof(remain), elapsed >= benchLimitMs() ? 0 : benchLimitMs() - elapsed);
+                snprintf(buf, sizeof(buf), "Bench Purge %u h, %s left", (unsigned)_benchHours, remain);
+            } else snprintf(buf, sizeof(buf), "Watching To-Engine, %.0f%% limit", SAT_LIMIT_RH);
             return buf;
         case SystemMode::DRYER_MANUAL:
             if (_manualPhase == ManualPhase::ON) {

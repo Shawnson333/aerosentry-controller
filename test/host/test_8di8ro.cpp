@@ -779,6 +779,53 @@ static void testEngineHeatFromPanelAndRemote() {
     EXPECT(!engineRelay() && !engineHeatActive(), "remote off did not end it");
 }
 
+static void testBenchPurge() {
+    reset("Bench Purge panel, deadline and ordinary limits");
+    if (skipping) return;
+    Plant8 p;
+    p.useClient = true;
+    runFor(p, 5000);
+    EXPECT(stateMachine.startBenchPurge(0) && stateMachine.startBenchPurge(13), "invalid duration allowed");
+    hostBeadsWet = true;
+    EXPECT(stateMachine.startBenchPurge(12), "wet bed allowed");
+    hostBeadsWet = false;
+    client.benchPurge(12, nullptr);
+    client.stop();
+    runFor(p, 1500);
+    EXPECT(idle() && !pumpRelay(), "queued start survived stop");
+    client.benchPurge(12, nullptr);
+    runFor(p, 2500);
+    EXPECT(pumpRelay() && !heaterRelay() && strstr(stateMachine.statusText(), "12 h"), "panel start failed");
+    hostNowMs += PURGE_MAX_MS;
+    runFor(p, 3000);
+    EXPECT(pumpRelay() && !heaterRelay(), "stopped at normal limit");
+    hostNowMs += 11UL * 3600000UL - 10000UL;
+    runFor(p, 2000);
+    EXPECT(pumpRelay(), "stopped before 12 h");
+    runFor(p, 5000);
+    EXPECT(idle() && !pumpRelay() && logHas("S25"), "missed 12 h deadline");
+    for (auto source : {CommandSource::REMOTE, CommandSource::LOCAL}) {
+        EXPECT(stateMachine.command(Command::START_PURGE, source), "ordinary start refused");
+        runFor(p, 2000);
+        EXPECT(pumpRelay(), "ordinary Purge did not start");
+        hostNowMs += PURGE_MAX_MS;
+        runFor(p, 3000);
+        EXPECT(idle() && !pumpRelay(), "ordinary Purge inherited bench duration");
+    }
+    EXPECT(!stateMachine.startBenchPurge(3), "3 h start refused");
+    runFor(p, 2000);
+    EXPECT(pumpRelay(), "3 h run did not start");
+    stateMachine.command(Command::STOP_REMOTE);
+    EXPECT(stateMachine.startBenchPurge(2), "overrode STOP");
+    runFor(p, 2000);
+    EXPECT(idle() && !pumpRelay(), "remote STOP failed");
+    EXPECT(!stateMachine.startBenchPurge(2), "2 h start refused");
+    runFor(p, 2000);
+    hostBoard.muxPresent = false;
+    runFor(p, SENSOR_RESET_AFTER_MS + 10000UL);
+    EXPECT(idle() && !pumpRelay() && !hostResumeSaved && !hostRestartRequested, "bench resumed or held on loss");
+}
+
 static void testConnectivity() {
     reset("Connectivity settings, fallback, radio and STOP");
     if (skipping) return;
@@ -864,6 +911,7 @@ int main(int argc, char** argv) {
     testEngineHeatAmbientLost();
     testEngineHeatBlockedInRecharge();
     testEngineHeatFromPanelAndRemote();
+    testBenchPurge();
     testConnectivity();
     testSim7080();
     testSdReadback();

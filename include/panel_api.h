@@ -78,6 +78,7 @@ void panelDiag(PanelDiag& out);
 const char* panelTakeStopMessage();
 
 /* Start a cycle (START_* commands). The callback gets the result. */
+void panelBenchPurge(uint8_t hours, PanelResultFn onResult);
 void panelStart(Command cmd, PanelResultFn onResult);
 /* STOP from the screen. Always accepted. */
 void panelStop();

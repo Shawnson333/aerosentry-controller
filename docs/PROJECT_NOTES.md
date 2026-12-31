@@ -1540,3 +1540,21 @@ Commits f26ea48..HEAD on v1-beta (local, not pushed). Panel (COM4) AND controlle
 ## 2026-12-26 - SIM7080 blank profile recovery
 - Flashed Heltec, panel and controller at 37fa74f. AT&T LTE-M and 62 ms hostname ping confirmed via USB after restoring factory-empty CNCFG profile 0. Controller boot reported E08.
 - Restore only recognized empty profiles automatically with inactive context and mandatory readback. Report UART byte counts on state changes. 138 focused checks and SIM controller build passed. Real wired recovery and unattended power-up unverified.
+
+## 2026-12-26 - Optional cellular service for production units
+
+- Customers may buy AeroSentry without cellular data. Keep the current SIM7080 bench firmware for now.
+- Before shipping, document which controller build to flash per order. The existing `controller-8di8ro` build omits modem support and the panel hides cellular controls. Use `controller-8di8ro-sim7080` for modem-equipped units. Distinguish a fitted modem without a data plan from a unit without modem hardware.
+- Verify a no-modem unit boots and operates locally with optional Wi-Fi and Heltec, without modem errors or cellular setup prompts.
+
+## 2026-12-27 Local Admin bench Purge and Recharge I2C timing
+
+- Panel Admin +/- selects 1-12 whole hours, defaults to 1. Tap Purge and confirm. RS485 Admin action 7 uses the existing argument and frame layout. No radio or remote command added. Update both panel and controller. Home shows remaining time. Bench runs use standard Purge qualification, wet-bed lock, saturation and fault checks. No Auto Recharge. S25 at deadline even in sensor hold. Required sensor loss at 15 s ends the bench test without recovery restart. Normal and remote Purge still use one hour.
+- Focused host checks passed (19 on 8DI, 4 shared deadline, 6 ordinary Purge, 30 panel client). Built panel-43, both 8DI controller variants and legacy 4.3. No flash, full simulation or physical verification. Check pump duty rating and supervise open-air test.
+- Dec 27 archived Recharge USB timestamps compared to nearest logged output command in I2C-timing.csv. 387/402 Wire.cpp errors 0-50 ms after switching (264 heater on, 104 pump on, 19 pump off). 399/402 within 0-250 ms. Strong timing association. Serial timestamps cannot isolate interference, supply dips or firmware effects. Compare steady pump operation, then measure supply and bus at transitions. Investigate idle chamber jumps separately. Recharge stays at 8 h hot pending reliable measurements.
+
+## 2026-12-31 Recharge target and open-air measurement plan
+
+- Owner approved 243 F target (previously 245 F). Existing 5 F hysteresis gives 238 F restart. Software limit 260 F and hot maximum 8 h unchanged. No flash or physical verification. 7 target band checks and 5 S11 checks passed offline. Both 8DI variants and the legacy controller built successfully.
+- docs/PURGE_BENCH.md covers household flow measurement, sensor scheduling and adaptive evaluation. Keep the relay board. No changes to sensor timing or adaptive termination. Existing disabled plateau logic can accept rising ratios. Assess flow for each valve path independently.
+- Final airflow plan uses one bucket and three repeats at the same initial depth with a fixed hose and rising water. Check total head and range first. Pressure data require a separate temporary Purge tap. Use dry bag if uncertain. See docs/PURGE_BENCH.md for the procedure and analysis limits.

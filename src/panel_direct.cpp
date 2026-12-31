@@ -59,6 +59,11 @@ const PanelStatus& panelStatus() { return status; }
 
 const char* panelTakeStopMessage() { return stateMachine.takeStopMessage(); }
 
+void panelBenchPurge(uint8_t hours, PanelResultFn onResult) {
+    const char* block = stateMachine.startBenchPurge(hours);
+    if (onResult) onResult(block == nullptr, block);
+}
+
 void panelStart(Command cmd, PanelResultFn onResult) {
     const char* block = stateMachine.startBlockReason(cmd);
     const bool accepted = block == nullptr && stateMachine.command(cmd);

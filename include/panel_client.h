@@ -32,6 +32,7 @@ public:
     void diag(PanelDiag& out);
     const char* takeStopMessage();
 
+    void benchPurge(uint8_t hours, PanelResultFn onResult);
     void start(Command cmd, PanelResultFn onResult);
     void stop();
     void setConfig(const ModeConfig& config);

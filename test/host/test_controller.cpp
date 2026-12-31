@@ -636,6 +636,22 @@ static void testPurgeOpensFromValveOnly() {
     EXPECT(!bit(hostRelayPort0(), RELAY_BIT_VALVE_TO), "To valve energized after Stop");
 }
 
+static void testBenchPurgeDeadline() {
+    reset("Bench Purge stops at deadline even during sensor dropout");
+    if (skipping) return;
+    Plant p;
+    runFor(p, 5000);
+    EXPECT(!stateMachine.startBenchPurge(2), "bench start refused");
+    runFor(p, 2000);
+    EXPECT(pumpRelay(), "pump did not start");
+    // Advance the clock without new readings so the normal mode update is held.
+    hostNowMs += 7200000UL;
+    stateMachine.update();
+    EXPECT(idle() && !pumpRelay() && logHas("Stop: S25 PURGE_MAX_TIME"), "overran bench deadline");
+    const char* msg = stateMachine.takeStopMessage();
+    EXPECT(msg && strstr(msg, "2 h"), "S25 did not report the selected hours");
+}
+
 static void testPurgeMaxTime() {
     reset("Purge ends at its 1 h maximum: S25, outputs off, valves closed");
     Plant p;
@@ -1795,6 +1811,28 @@ static void testOldPurgeNotRecent() {
     EXPECT(stateMachine.purgeRecent(), "a 10 min old purge is not recent");
 }
 
+static void testRechargeTargetBand() {
+    reset("Recharge target band 243 F off, 238 F on");
+    if (skipping) return;
+    Plant p;
+    EXPECT(startRecharge(p), "recharge start refused");
+    float sampleF = 242.9f;
+    p.model = [&](Plant& q) { q.chamberF = sampleF; };
+    auto check = [&](float f, bool expected) {
+        sampleF = f;
+        runFor(p, 1500);
+        EXPECT(stateMachine.mode() == SystemMode::RECHARGE && heaterRelay() == expected,
+               "unexpected heater state at %.1f F", f);
+    };
+    // Bracket each threshold to allow for centi-Celsius packet rounding.
+    check(242.9f, true);
+    check(243.1f, false);
+    check(238.1f, false);
+    check(237.9f, true);
+    check(242.9f, true);
+    check(243.1f, false);
+}
+
 static void testRechargeEntryWritesNoRelayDirectly() {
     reset("Recharge start: valves open through applyOutputs, heater only from regulateHeater");
     Plant p;
@@ -1996,6 +2034,7 @@ int main(int argc, char** argv) {
     testLegacyRadioStatus();
     testRemoteStop();
     testPurgeOpensFromValveOnly();
+    testBenchPurgeDeadline();
     testPurgeMaxTime();
     testFailureDuringSafetyCheck();
     testMaxRunTime();
@@ -2039,6 +2078,7 @@ int main(int argc, char** argv) {
     testRechargeAcrossMillisRollover();
     testDryerAcrossMillisRollover();
     testOldPurgeNotRecent();
+    testRechargeTargetBand();
     testRechargeEntryWritesNoRelayDirectly();
     testClockReanchorKeepsSeconds();
     testRelayTestPulseNotOverwritten();

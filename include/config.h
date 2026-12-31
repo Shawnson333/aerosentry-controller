@@ -188,6 +188,7 @@
 
 /* Manual dryer runs until the user stops it or To-Engine stays above
    SAT_LIMIT_RH for SAT_HOLD_MS. Purge does the same but ends at PURGE_MAX_MS (S25). */
+#define BENCH_PURGE_MAX_HOURS  12  // Local Admin only
 #define PURGE_MAX_MS            3600000UL  // Purge: 1 h maximum (user, 2026-12-16)
 
 #define AUTO_SAMPLE_INTERVAL_MS 3600000UL // Auto: 1 hour between samples
@@ -292,13 +293,10 @@
 #define RECHARGE_COOLDOWN_TARGET_MAX_F     140.0f
 #define RECHARGE_FAILED_FAN_TEMP_F  120.0f     // Cool down (normal and failure) ends at or below this
 
-/* Recharge temperature (2026-11-21; target 245F and soft trip 260F by the user, 2026-12-15). Heat-up ramps the heater
-   30 s on / 15 s off until the chamber first reaches 245F. Then the normal hold: heater off at 245F, back on at 240F
-   (5F hysteresis). The 12-13/14 runs at a 240F target peaked at 246.2F (about 6F over), so 245F should peak near
-   251F: 9F under the soft trip, 15F under the fuse. The heating mat is rated to about 200C (user).
-   Software thermal trip 260F (THERMAL_CHAMBER_F below uses this value).
-   Mechanical thermal fuse 266F (hardware, not firmware; user: accurate to about 1F). */
-#define RECHARGE_TARGET_TEMP_F      245
+/* Recharge target lowered 2026-12-31. Heat-up ramps 30 s on / 15 s off until
+   243 F. Hold switches off at 243 F and on at 238 F. Actual overshoot needs
+   bench verification. Software trip remains 260 F, mechanical fuse 266 F. */
+#define RECHARGE_TARGET_TEMP_F      243
 #define RECHARGE_TEMP_HYSTERESIS_F  5
 #define RECHARGE_SOFT_OVERTEMP_F  260    // Software thermal trip, stops all outputs
 #define RECHARGE_HARD_OVERTEMP_F  266    // Mechanical thermal fuse, hardware only (documentation)

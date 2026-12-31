@@ -13,6 +13,43 @@ static void cbAdminBack(lv_event_t* e) {
     uiShowMain();
 }
 
+#ifdef AEROSENTRY_PANEL
+static uint8_t benchHours = 1;
+static lv_obj_t* benchLabel = nullptr;
+
+static void refreshBenchHours() {
+    lv_label_set_text_fmt(benchLabel, "Purge %uh", (unsigned)benchHours);
+}
+
+static void cbBenchLess(lv_event_t*) {
+    if (benchHours > 1) --benchHours;
+    refreshBenchHours();
+}
+
+static void cbBenchMore(lv_event_t*) {
+    if (benchHours < BENCH_PURGE_MAX_HOURS) ++benchHours;
+    refreshBenchHours();
+}
+
+static void cbBenchCancel(lv_event_t*) { uiShowAdmin(); }
+
+static void cbBenchStart(lv_event_t*) {
+    uiShowMain();
+    panelBenchPurge(benchHours, [](bool ok, const char* reason) {
+        if (!ok && !uiWarningActive())
+            uiShowWarning(reason ? reason : "Check Purge status.", cbAdminBack, "OK");
+    });
+}
+
+static void cbBenchConfirm(lv_event_t*) {
+    if (panelStatus().running) return;
+    char msg[180];
+    snprintf(msg, sizeof(msg), "Bench Purge for %u h?\nContinuous pump, no Auto Recharge.\nDisconnect the engine first.\nSupervise the test.", (unsigned)benchHours);
+    adminVisible = false;
+    uiShowChoice(msg, cbBenchCancel, "Cancel", cbBenchStart, "Start Purge");
+}
+#endif
+
 static void cbRelayTest(lv_event_t* e) {
     (void)e;
     adminVisible = false;
@@ -113,6 +150,11 @@ void uiShowAdmin() {
             lv_obj_set_style_text_font(label, &lv_font_montserrat_20, 0);
             if (labelOut != nullptr) *labelOut = label;
         };
+#ifdef AEROSENTRY_PANEL
+        makeButton("-", 10, 50, cbBenchLess, nullptr);
+        makeButton("Purge", 66, 128, cbBenchConfirm, &benchLabel);
+        makeButton("+", 200, 50, cbBenchMore, nullptr);
+#endif
         makeButton("Relay test", 258, 130, cbRelayTest, nullptr);
         makeButton("Dry To", 396, 120, cbDryTo, nullptr);
         makeButton("Dry From", 524, 130, cbDryFrom, nullptr);
@@ -131,6 +173,10 @@ void uiShowAdmin() {
 
     // Load first: uiAdminVisible() clears adminVisible while another screen is active, which
     // left the body at the label's default "Text" for good (found on the 8DI-8RO panel, 2026-12-11).
+#ifdef AEROSENTRY_PANEL
+    benchHours = 1;
+    refreshBenchHours();
+#endif
     adminVisible = true;
     lv_scr_load(adminScreen);
     uiUpdateAdmin();

@@ -42,6 +42,7 @@ void panelNetworkSave(const NetworkSettings& settings, PanelResultFn result) {
 const PanelStatus& panelStatus() { return client.status(); }
 void panelDiag(PanelDiag& out) { client.diag(out); }
 const char* panelTakeStopMessage() { return client.takeStopMessage(); }
+void panelBenchPurge(uint8_t hours, PanelResultFn result) { client.benchPurge(hours, result); }
 void panelStart(Command cmd, PanelResultFn onResult) { client.start(cmd, onResult); }
 void panelStop() { client.stop(); }
 void panelEngineHeatStart(const EngineHeatSettings& settings, PanelResultFn onResult) { client.engineHeatStart(settings, onResult); }

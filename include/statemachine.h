@@ -99,6 +99,7 @@ public:
 
     /* STOP is always queued. A start is rejected when a required sensor is
        offline or another cycle is already running. */
+    const char* startBenchPurge(uint8_t hours);
     bool command(Command cmd, CommandSource source = CommandSource::LOCAL);
 
     /* nullptr when this start can be accepted. While the desiccant lock is set
@@ -158,6 +159,9 @@ private:
     SystemMode _mode;
     Command _pendingCmd;
     CommandSource _pendingSource;
+    uint8_t _pendingBenchHours = 0;
+    uint8_t _benchHours = 0;  // zero selects the normal Purge limit
+    uint32_t benchLimitMs() const { return _benchHours * 3600000UL; }
     bool _autoRechargeArmed;        // This dryer cycle may start a recharge (local start + setting on)
     const char* _stopMessage;       // Points at _stopText while a message waits for the UI
     char _stopText[360];

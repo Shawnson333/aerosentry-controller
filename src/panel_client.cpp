@@ -352,6 +352,17 @@ static PanelAdminMsg adminMsg(uint16_t id, uint8_t action, int32_t arg) {
     return m;
 }
 
+void PanelClient::benchPurge(uint8_t hours, PanelResultFn onResult) {
+    const char* refuse = !linkUp() ? NO_LINK : (_versionBad ? VERSION_BAD : nullptr);
+    if (!hours || hours > BENCH_PURGE_MAX_HOURS) refuse = "Invalid bench Purge duration.";
+    if (refuse) {
+        if (onResult) onResult(false, refuse);
+        return;
+    }
+    const PanelAdminMsg m = adminMsg(newId(), PANEL_ADMIN_BENCH_PURGE, hours);
+    enqueue(PANEL_ADMIN, &m, sizeof(m), onResult, true);
+}
+
 void PanelClient::endCycle() {
     const PanelAdminMsg m = adminMsg(newId(), PANEL_ADMIN_END_CYCLE, 0);
     enqueue(PANEL_ADMIN, &m, sizeof(m), nullptr, false);
