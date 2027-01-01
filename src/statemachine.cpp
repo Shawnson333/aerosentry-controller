@@ -14,7 +14,7 @@
 #include "engine_heat.h"
 #include <math.h>
 
-static float vapourKpa(float rh, float celsius);
+#include "humidity.h"
 
 static float celsiusToFahrenheit(float celsius) {
     return celsius * 9.0f / 5.0f + 32.0f;
@@ -1196,11 +1196,6 @@ void StateMachine::updateRecharge(bool sensorsOk) {
             break;
         }
     }
-}
-
-/* Water vapour pressure in kPa (Magnus, the formula of tools/recharge_moisture.py). */
-static float vapourKpa(float rh, float celsius) {
-    return rh / 100.0f * 0.61094f * expf(17.625f * celsius / (celsius + 243.04f));
 }
 
 /* The To-Engine reading a safety sample is judged on: the RH the same air has at the ambient temperature
