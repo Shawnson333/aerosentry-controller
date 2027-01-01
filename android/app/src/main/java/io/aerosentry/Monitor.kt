@@ -63,10 +63,14 @@ fun Monitor(vm: ConsoleUi, wide: Boolean, age: Long, setup: () -> Unit) {
                     if (live.ready != true) Text("Relays ${live.ready.state("ready", "unavailable")}", color = warning)
                     HorizontalDivider(color = Color(0xFF365465))
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        listOf("From engine" to live.from, "To engine" to live.to).forEach { (name, value) ->
+                        listOf(Triple("From engine", live.from, live.fromAtAmbient),
+                            Triple("To engine", live.to, live.toAtAmbient)).forEach { (name, raw, corrected) ->
+                            val value = corrected ?: raw
                             Column(Modifier.weight(1f)) {
-                                Text(name, color = muted, style = MaterialTheme.typography.labelLarge)
-                                Text(value.display("% RH"), color = if (value == null) warning else mint,
+                                Text(name + if (corrected == null) " (raw)" else " @ ambient",
+                                    color = muted, style = MaterialTheme.typography.labelLarge)
+                                Text(if (value != null && value > 100) ">100% RH" else value.display("% RH"),
+                                    color = if (value == null) warning else mint,
                                     fontWeight = FontWeight.SemiBold, fontSize = when {
                                         value == null -> 15.sp
                                         wide -> 30.sp
@@ -178,7 +182,7 @@ private fun Starts(vm: ConsoleUi, age: Long, configure: (Action) -> Unit) = Pane
             return@let
         }
         val summary = if (a.settings)
-            "This can update all three dryer settings, even for Purge.\n\nOn ${c.minutes} min • Off ${c.hours} h\nFrom engine target ${c.rh}% RH\n\nRemote dryers cannot arm Auto Recharge."
+            "This can update all three dryer settings, even for Purge.\n\nOn ${c.minutes} min • Off ${c.hours} h\nFrom engine target ${c.rh}% raw RH\n\nRemote dryers cannot arm Auto Recharge."
         else "Engine Heat will use the settings saved at the machine. Check the unit’s settings and surroundings before starting."
         AlertDialog(onDismissRequest = { confirm = null }, title = { Text("Start ${a.label}?") },
             text = { Text("${vm.activeAddress}\n\n$summary", Modifier.verticalScroll(rememberScrollState())) },

@@ -52,7 +52,8 @@ data class Snapshot(
     val to: Double?, val from: Double?, val chamber: Double?, val chip: Double?,
     val pump: Boolean?, val heater: Boolean?, val fan: Boolean?, val valve: Boolean?,
     val note: String, val shared: String,
-    val ambientC: Double? = null, val ambientRh: Double? = null
+    val ambientC: Double? = null, val ambientRh: Double? = null,
+    val toAtAmbient: Double? = null, val fromAtAmbient: Double? = null
 ) {
     fun permits(action: Action, age: Long): Boolean {
         if (!action.start) return true
@@ -68,6 +69,11 @@ fun parseStatus(body: String): Snapshot = with(Json.parseToJsonElement(body).jso
         return get(name)?.jsonPrimitive?.takeUnless { it.isString }?.doubleOrNull
             ?.takeIf { it.isFinite() && (!name.endsWith("Rh") || it in 0.0..100.0) }
     }
+    val ambientC = reading("ambientC", "ambientValid")
+    fun corrected(side: String): Double? {
+        if (ambientC == null || reading(side + "Rh", side + "Valid") == null) return null
+        return reading(side + "AtAmbient")?.takeIf { it in 0.0..100.01 }
+    }
     Snapshot(
         getValue("version").jsonPrimitive.let { require(!it.isString); it.long.also { n -> require(n >= 0) } },
         requireNotNull(flag("connected")) && flag("radio") == true,
@@ -77,7 +83,7 @@ fun parseStatus(body: String): Snapshot = with(Json.parseToJsonElement(body).jso
         reading("chamberF", "chamberValid"), reading("chipC"),
         flag("pump"), flag("heat"), flag("fan"), flag("valve"),
         string("linkNote").orEmpty(), string("lastReply").orEmpty(),
-        reading("ambientC", "ambientValid"), reading("ambientRh", "ambientValid")
+        ambientC, reading("ambientRh", "ambientValid"), corrected("to"), corrected("from")
     )
 }
 

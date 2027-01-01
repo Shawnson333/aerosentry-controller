@@ -44,6 +44,19 @@ class ContractTest {
         assertEquals(21.0, ambient(true, 36.0).ambientC)
     }
 
+    @Test fun correctedRhRequiresLiveProbeAndAmbient() {
+        val body = raw.trimEnd().dropLast(1) +
+            ""","ambientValid":true,"ambientC":21.0,"ambientRh":50,"toAtAmbient":100.01,"fromAtAmbient":18.7}"""
+        val sample = parseStatus(body)
+        assertEquals(100.01, sample.toAtAmbient)
+        assertEquals(18.7, sample.fromAtAmbient)
+        assertEquals(9.1, sample.to)
+        assertNull(idle.toAtAmbient)
+        assertNull(parseStatus(body.replace("\"ambientValid\":true", "\"ambientValid\":false")).fromAtAmbient)
+        assertNull(parseStatus(body.replace("\"toValid\": true", "\"toValid\": false")).toAtAmbient)
+        assertNull(parseStatus(body.replace("100.01", "101")).toAtAmbient)
+    }
+
     @Test fun independentStopsRequireConfirmedInactivityToDisable() {
         val controls = Controls()
         val off = idle.copy(linked = true, running = false, engine = false, energized = false)

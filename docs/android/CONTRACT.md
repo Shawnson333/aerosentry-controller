@@ -12,6 +12,10 @@ GET `/api/status` returns a JSON snapshot. Use GET `/api/status?since=<version>`
 
 See [synthetic status](fixtures/status.json). Display mode, running, relay readiness, valve, pump, chamber heater, fan, To/From RH, chamber °F, chip °C, Engine Heat active and actual output. Treat validity flags and nulls as authoritative. No live ambient, vent, phase, remaining time, SD file index or detailed stop history is guaranteed. Do not infer an alarm from a missing field. `autoRecharge` while idle is the local preference. During a cycle it indicates arming for that cycle. It is always read-only.
 
+### Corrected line humidity (2027-01-01)
+
+The new bridge adds nullable `toAtAmbient` and `fromAtAmbient` percentages to both status endpoints. Require valid ambient temperature and the respective valid line. Display 100.01 as `>100%`. Retain `toRh` and `fromRh` for raw readings and explicitly label legacy fallback. Auto dryer targets still use raw RH.
+
 ### Commands
 
 POST `/api/command` with JSON. Use a closed set of command types. Example for an automatic dryer start with Auto Recharge disabled by design
