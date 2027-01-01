@@ -58,6 +58,8 @@ bool RelayDriver::begin() {
                     tcaRead(TCA_OUTPUT) == 0x00 && tcaRead(TCA_CONFIG) == 0x00;
     _initialized = ok;
     _fault = !ok;
+    _verifiedOutputs = 0;
+    _switchPending = false;
     _lastVerifyMs = millis();
     Serial.println(ok ? F("TCA9554 outputs OFF, all pins outputs") : F("TCA9554 init failed"));
     return ok;
@@ -72,6 +74,11 @@ uint8_t RelayDriver::wanted() const {
 bool RelayDriver::writeVerified(uint8_t value) {
     for (int attempt = 0; attempt < 2; ++attempt) {
         if (tcaWrite(TCA_OUTPUT, value) && tcaRead(TCA_OUTPUT) == value && tcaRead(TCA_CONFIG) == 0x00) {
+            if (value != _verifiedOutputs) {
+                _verifiedOutputs = value;
+                _lastSwitchMs = millis();
+                _switchPending = true;
+            }
             if (_fault) Serial.printf("TCA9554 outputs confirmed 0x%02X again\n", value);
             _fault = false;
             return true;
@@ -150,6 +157,7 @@ bool RelayDriver::testPulseStart(uint8_t port, uint8_t bit, uint32_t ms) {
 void RelayDriver::update() {
     if (!_initialized) return;
     const uint32_t now = millis();
+    if (!recentlySwitched(now)) _switchPending = false;
     if (_testActive && now - _testStartMs >= _testMs) {
         _testActive = false;
         applyState();  // back to the cycle outputs (all off while idle)

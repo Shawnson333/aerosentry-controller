@@ -46,6 +46,9 @@ public:
 
     /* What the firmware is driving right now (bit 0 = RO1), test pulse included. */
     uint8_t commandedPort0() const { return wanted(); }
+    bool recentlySwitched(uint32_t now) const {
+        return _switchPending && now - _lastSwitchMs < SHT_RELAY_QUIET_MS;
+    }
     uint8_t commandedPort1() const { return 0x00; }
 
     /* Ends a test pulse, checks the chip every RELAY_VERIFY_MS, retries after a fault. Call every loop. */
@@ -64,6 +67,9 @@ private:
     uint32_t _testMs;
     uint8_t _testPort0;
     uint32_t _lastVerifyMs;
+    uint8_t _verifiedOutputs = 0;
+    uint32_t _lastSwitchMs = 0;
+    bool _switchPending = false;
 
     uint8_t wanted() const;
     bool writeVerified(uint8_t value);

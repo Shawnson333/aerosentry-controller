@@ -71,6 +71,7 @@
 /* --- Sensor bus timing (src/sensors_i2c.cpp; no loop pass waits for a conversion) --- */
 #define SENSOR_PRESSURE_MS      200UL   // vent pressure every 200 ms: about 50 readings in a 10 s pulse
 #define SENSOR_SLOW_MS          1000UL  // To, From, ambient and chamber each once a second
+#define SHT_RELAY_QUIET_MS       100UL  // maximum deferral of a routine SHT measurement
 #define SENSOR_I2C_TIMEOUT_MS   20      // one I2C transaction may wait this long (Wire1.setTimeOut)
 #define SENSOR_BUS_RETRY_MS     1000UL  // a missing mux is looked for this often
 #define SENSOR_BUS_CLEAR_CLOCKS 9       // bus clear: up to this many SCL pulses until SDA is released (I2C standard)

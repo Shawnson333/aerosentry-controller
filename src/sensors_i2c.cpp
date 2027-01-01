@@ -34,6 +34,7 @@
 #include "probe_heat.h"
 #include "probe_care.h"
 #include "humidity.h"
+#include "relay.h"
 #include "sht_probe.h"
 #include <Wire.h>
 #include <math.h>
@@ -435,6 +436,13 @@ bool sensorsUpdate() {
     }
     for (uint8_t i = 0; job == Job::NONE && i < SLOW_COUNT; ++i) {
         if ((int32_t)(now - nextSlowMs[i]) < 0) continue;
+        // Never hold the mux across the quiet window or defer a missing sample's recovery.
+        if (i != SLOW_CHAMBER && relay.recentlySwitched(now) && now - nextSlowMs[i] < SHT_RELAY_QUIET_MS) {
+            const bool valid = i == SLOW_TO ? sensors.toValid : i == SLOW_FROM ? sensors.fromValid : sensors.ambientValid;
+            const uint32_t stamp = i == SLOW_TO ? sensors.toTimestamp :
+                                   i == SLOW_FROM ? sensors.fromTimestamp : sensors.ambientTimestamp;
+            if (valid && stamp && now - stamp < SAMPLE_MAX_AGE_MS - SHT_RELAY_QUIET_MS - SHT_MEASURE_MS) continue;
+        }
         nextSlowMs[i] = now + SENSOR_SLOW_MS;
         startSlow(i);
     }

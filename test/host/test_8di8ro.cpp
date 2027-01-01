@@ -268,6 +268,33 @@ static void testSensorsReadNoWait() {
     EXPECT(logCount("P ") >= 40, "only %u pressure lines in 10 s", (unsigned)logCount("P "));
 }
 
+static void testRelayQuietWindow() {
+    reset("8DI-8RO sensors: relay quiet window defers fresh SHT only, never starves or blocks");
+    if (skipping) return;
+    Plant8 p;
+    runFor(p, 3000);
+    const uint32_t last = hostBoard.sht[1].commandMs;
+    const uint32_t due = last + SENSOR_SLOW_MS;
+    runFor(p, due - hostNowMs, 1);
+    const uint32_t pressure = hostBoard.lwlpCommandMs;
+    relay.testPulseStart(0, RELAY_BIT_FAN, 60);
+    runFor(p, 95, 1);
+    EXPECT(hostBoard.sht[1].commandMs == last, "From conversion started during quiet window");
+    EXPECT(!relay.testActive(), "relay release was delayed");
+    runFor(p, 35, 1);
+    EXPECT(hostBoard.sht[1].commandMs >= due + 100 && hostBoard.sht[1].commandMs < due + 130,
+           "a second transition starved a due sample");
+    const uint32_t next = hostBoard.sht[1].commandMs + SENSOR_SLOW_MS;
+    if (next <= hostNowMs) return;
+    runFor(p, next - hostNowMs, 1);
+    EXPECT(hostBoard.lwlpCommandMs > pressure && hostNowMs - hostBoard.lwlpCommandMs <= SENSOR_PRESSURE_MS + SHT_MEASURE_MS,
+           "pressure scheduling interrupted");
+    sensors.fromValid = false;
+    relay.testPulseStart(0, RELAY_BIT_FAN, 200);
+    runFor(p, 55, 1);
+    EXPECT(hostBoard.sht[1].commandMs >= next, "failed probe recovery delayed");
+}
+
 static void testChamberDiagnostics() {
     reset("8DI-8RO sensors: paired NTC counts, voltages and timing, no stale temperature on failure");
     Plant8 p;
@@ -939,6 +966,7 @@ int main(int argc, char** argv) {
     }
     testBootRelaysOffFirst();
     testSensorsReadNoWait();
+    testRelayQuietWindow();
     testChamberDiagnostics();
     testRelayLatchFaultS23();
     testRelayChipResetRestored();
