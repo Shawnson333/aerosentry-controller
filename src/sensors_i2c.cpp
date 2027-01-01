@@ -75,7 +75,13 @@ static uint32_t muxRetryMs = 0;
 static uint32_t muxResets = 0;
 static uint32_t muxLostMs = 0;   // when the mux was last marked missing
 static uint32_t muxLooks = 0;    // looks for it since (each with a mux reset and a bus clear)
-static float chamberA0Volts = NAN;
+struct AdsSample {
+    int16_t raw;
+    uint32_t startMs;
+    uint32_t readMs;
+    float volts() const { return raw * 4.096f / 32768.0f; }
+};
+static AdsSample chamberA0;
 static uint32_t lastLineMs = 0;
 
 static const uint8_t SHT_CHANNEL[3] = {CH_TO_ENGINE, CH_FROM_ENGINE, CH_AMBIENT};
@@ -215,13 +221,15 @@ static bool adsStart(uint8_t input) {
     return bus.endTransmission() == 0;
 }
 
-static bool adsCollect(float &volts) {
+static bool adsCollect(AdsSample &sample) {
+    sample.startMs = jobStartMs;
+    sample.readMs = millis();
     bus.beginTransmission((uint8_t)ADS1115_ADDR);
     bus.write(0x00);
     if (bus.endTransmission(false) != 0) return false;
     if (bus.requestFrom((uint8_t)ADS1115_ADDR, (uint8_t)2) != 2) return false;
-    const int16_t raw = (int16_t)(((uint16_t)bus.read() << 8) | (uint16_t)bus.read());
-    volts = raw * 4.096f / 32768.0f;
+    const uint16_t high = bus.read();
+    sample.raw = (int16_t)((high << 8) | bus.read());
     return true;
 }
 
@@ -309,6 +317,7 @@ static bool startSlow(uint8_t which) {
     if (which == SLOW_CHAMBER) {
         if (muxSelect(CH_ADC) && adsStart(0)) { startJob(Job::CHAMBER_A0, ADS_CONVERT_MS); return true; }
         sensors.chamberValid = false;
+        Serial.printf("NTC %lu failed=A0-start\n", (unsigned long)millis());
         return false;
     }
     if (which < 2 && heating[which]) return false;  // heating: the reading would be the hot die
@@ -321,7 +330,7 @@ static bool startSlow(uint8_t which) {
 }
 
 static void collectJob() {
-    float rh = 0.0f, tempC = 0.0f, volts = 0.0f;
+    float rh = 0.0f, tempC = 0.0f;
     switch (job) {
         case Job::PRESSURE:
             pressureCollect();
@@ -334,17 +343,34 @@ static void collectJob() {
             shtFinish(index, ok, rh, tempC);
             break;
         }
-        case Job::CHAMBER_A0:
-            if (adsCollect(chamberA0Volts) && adsStart(1)) {
+        case Job::CHAMBER_A0: {
+            const bool collected = adsCollect(chamberA0);
+            if (collected && adsStart(1)) {
                 startJob(Job::CHAMBER_A1, ADS_CONVERT_MS);
                 return;
             }
             sensors.chamberValid = false;
+            Serial.printf("NTC %lu failed=%s\n", (unsigned long)millis(), collected ? "A1-start" : "A0-read");
             break;
-        case Job::CHAMBER_A1:
-            if (adsCollect(volts)) chamberFinish(chamberA0Volts, volts);
-            else sensors.chamberValid = false;
+        }
+        case Job::CHAMBER_A1: {
+            AdsSample a1;
+            if (!adsCollect(a1)) {
+                sensors.chamberValid = false;
+                Serial.printf("NTC %lu failed=A1-read\n", (unsigned long)millis());
+                break;
+            }
+            chamberFinish(chamberA0.volts(), a1.volts());
+            char temperature[16] = "--";
+            if (sensors.chamberValid) snprintf(temperature, sizeof(temperature), "%.2f", sensors.chamberTemp);
+            Serial.printf("NTC %lu A0=%d %.6fV wait0=%lu gap=%lu A1=%d %.6fV wait1=%lu chamberC=%s valid=%d\n",
+                          (unsigned long)chamberA0.startMs, chamberA0.raw, chamberA0.volts(),
+                          (unsigned long)(chamberA0.readMs - chamberA0.startMs),
+                          (unsigned long)(a1.startMs - chamberA0.readMs), a1.raw, a1.volts(),
+                          (unsigned long)(a1.readMs - a1.startMs),
+                          temperature, (int)sensors.chamberValid);
             break;
+        }
         case Job::NONE:
             break;
     }

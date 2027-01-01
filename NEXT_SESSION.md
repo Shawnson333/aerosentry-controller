@@ -1,6 +1,25 @@
-# Where we left off (2026-12-31)
+# Where we left off (2027-01-01)
 
-## Next session - flash preparation complete, no hardware actions yet for this update
+## Jan 1 - both boards flashed at 1d45eb1
+- Verified USB identities and upload hashes, panel-43 COM4 then controller-8di8ro-sim7080 COM11. Both Jan 1 flash tags verified on origin. No Heltec or modem flash.
+- Authorized controller reboot: Idle, outputs 0x00 at boot, RTC ready, SD readback PASS. E08 and E01/E02 while HAT and panel off. Both captures finished and reviewed; none active.
+- Panel COM4 and controller COM11 USB powered, AC off, HAT isolated. Owner reports panel Idle, Engine Heat off, no link warning, 62 F / 76%, 00:31 Jan 1. Heltec bridge verified COM6 10:BD:A3:5A:7C:94 by USB enumeration only. Next: verify PC bridge and compare Android ambient. Keep Recharge off.
+
+- PC bridge was stopped. Started hidden with approval (PID 14184, listener child 20164). Both localhost and http://100.110.107.102:8080/ returned HTTP 200 from PC. Owner confirmed web data and native Android ambient match panel with cellular inactive via Heltec/PC.
+- Owner confirmed RO7 switched on and off from both panel and phone with AC off. Heater load untested. Owner verified short Admin 1 h Purge countdown and manual STOP, RO1/RO3/RO5 on then off. Automatic expiry untested.
+- Four owner-run jug fills: estimated median 9.74 L/min (585 L/h) assuming 3.83 L, including startup, not unrestricted flow. See PROJECT_NOTES. Reconfirm power, pump, Engine Heat and original dry vent connection before further tests.
+
+## Jan 1 - Purge and capture stopped
+- Final read confirmed 01:04:37-02:28:45 S01 USER_STOP. Owner confirmed Idle, pump off, unit AC off, panel USB disconnected, modem unpowered. Controller COM11 MAC verified. Authorized capture stop at 02:32:31; PIDs 13444 and 7004 exited. No active capture. Installed firmware remains 1d45eb1.
+- Prepared unflashed 8DI-8RO NTC diagnostics (paired ADC counts, volts, timing and validity in USB/SD text). 12 focused sensor checks and controller-8di8ro-sim7080 build passed. No live verification. Before a future approved controller flash, arrange capture release separately and recheck isolation including relay-board modem power. No unattended run or Recharge.
+- Account for possible pump warming in final analysis. Separate gradual temperature trends and cross-sensor offsets from isolated chamber jumps relative to adjacent NTC readings.
+- Authorized interim reads: first start 01:04:19 stopped S01 01:04:23, restart confirmed 01:04:37 (nominal expiry ~13:04:37). Through 02:15:27 eight isolated chamber jumps >=20 F, one Wire error, no flagged samples. Through 02:21:04 largest minute-median chamber offsets +10.2 F vs From, +9.5 F vs To. Owner intends to sleep; advised STOP before sleep. Final read only after completion unless separately authorized.
+- Closed capture captures/purge-12h-20270101-005714.txt, controller COM11 E8:F6:0A:D7:15:A4. Final run 5030 sensor lines, no flags or Wire errors, nine isolated chamber jumps.
+- Owner confirmed pump 100% duty, AC off, Idle, Heat disarmed, engine disconnected, chamber cool, water removed, dry open path and original vent restored, SD installed, PC plugged in. Confirm supervision and power setup before local start. Prior rating 300-360 L/h conflicts with jug estimate; report scenarios. No Recharge.
+
+- 01:01 Before start: panel USB unplugged, controller USB and Heltec connected, unit AC off. Owner confirms modem powered from relay board only, previously used with AC and controller USB together.
+
+## Dec 31 preparation (superseded by Jan 1 flashes)
 - Use v1-beta. Confirm clean tree, HEAD and origin before flashing. Last known installed panel 37fa74f, controller 16fc246. No new captures started. Dec 27 capture schedule is historical. Confirm current setup and idle with Engine Heat off. Get explicit approval per board. Push flash tags for the actual date and revision before each upload. Verify USB MAC and pin the actual port.
 - First panel-43 (94:A9:90:DF:BB:54, previously COM4). Confirm controller AC off AND controller USB unplugged. Then unplug panel USB, keep AC off, confirm HAT power isolated and connect controller-8di8ro-sim7080 (E8:F6:0A:D7:15:A4, previously COM11). No Heltec, sensor node or modem flash.
 - Follow docs/PURGE_BENCH.md. Three identical rising-water trials in one 5-gallon bucket replace the earlier fixed-depth plan. Check final immersion before deciding if pressure measurement is feasible. Original pressure tap sees Recharge only. Restore and verify before any other operation. Confirm SD and separately authorize USB logging and reading for the supervised 12 h run. No remote Recharge or Auto Recharge. No full simulations.

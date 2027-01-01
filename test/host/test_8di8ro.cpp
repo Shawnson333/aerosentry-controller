@@ -268,6 +268,30 @@ static void testSensorsReadNoWait() {
     EXPECT(logCount("P ") >= 40, "only %u pressure lines in 10 s", (unsigned)logCount("P "));
 }
 
+static void testChamberDiagnostics() {
+    reset("8DI-8RO sensors: paired NTC counts, voltages and timing, no stale temperature on failure");
+    Plant8 p;
+    hostBoard.railV = 3.25f;
+    runFor(p, 3000);
+    const size_t at = Serial.log.rfind("NTC ");
+    unsigned long start, wait0, gap, wait1;
+    int raw0, raw1, valid;
+    float v0, v1, temp;
+    const bool parsed = at != std::string::npos &&
+        sscanf(Serial.log.c_str() + at, "NTC %lu A0=%d %fV wait0=%lu gap=%lu A1=%d %fV wait1=%lu chamberC=%f valid=%d",
+               &start, &raw0, &v0, &wait0, &gap, &raw1, &v1, &wait1, &temp, &valid) == 10;
+    EXPECT(parsed && valid && fabsf(temp - sensors.chamberTemp) < 0.01f, "missing or mismatched NTC sample");
+    EXPECT(parsed && raw1 == 26000 && v1 == 3.25f && raw0 > 0 && raw0 < raw1 &&
+           fabsf(raw0 * 0.000125f - v0) < 0.000001f, "wrong ADC pair or scale");
+    EXPECT(parsed && wait0 >= ADS_CONVERT_MS && wait1 >= ADS_CONVERT_MS &&
+           start + wait0 + gap + wait1 == sensors.chamberTimestamp, "wrong acquisition timing");
+    Serial.log.clear();
+    hostBoard.railV = 2.0f;
+    runFor(p, 2000);
+    EXPECT(!sensors.chamberValid && logHas("A1=16000 2.000000V") && logHas("chamberC=-- valid=0"),
+           "invalid pair lost or stale chamber temperature reported");
+}
+
 static void testRelayLatchFaultS23() {
     reset("8DI-8RO relay chip drops its outputs and refuses writes mid-purge: S23 at once, starts refused until it confirms");
     Plant8 p;
@@ -891,6 +915,7 @@ int main(int argc, char** argv) {
     }
     testBootRelaysOffFirst();
     testSensorsReadNoWait();
+    testChamberDiagnostics();
     testRelayLatchFaultS23();
     testRelayChipResetRestored();
     testMuxLostS24();
