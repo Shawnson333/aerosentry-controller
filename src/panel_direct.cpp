@@ -32,6 +32,7 @@ void panelUpdate() {
     status.toShownOk = probeDisplayRH(Probe::TO_ENGINE, status.toShownRH);
     status.fromShownOk = probeDisplayRH(Probe::FROM_ENGINE, status.fromShownRH);
 #ifdef AEROSENTRY_BOARD_8DI8RO
+    status.rhAtAmbient = true;
     status.ambientOk = ambientReady();
     status.ambientRH = status.ambientOk ? sensors.ambientRH : NAN;
     status.ambientC = status.ambientOk ? sensors.ambientTemp : NAN;

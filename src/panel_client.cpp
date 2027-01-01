@@ -197,6 +197,7 @@ void PanelClient::applyStatus(const PanelStatusMsg& m) {
     _status.valveOpen = (m.flags & PANEL_ST_VALVE) != 0;
     _status.beadsWet = (m.flags & PANEL_ST_BEADS_WET) != 0;
     _status.purgeRecent = (m.flags & PANEL_ST_PURGE_RECENT) != 0;
+    _status.rhAtAmbient = (m.flags & PANEL_ST_RH_AT_AMBIENT) != 0;
     _status.toShownOk = (m.flags & PANEL_ST_TO_OK) != 0;
     _status.fromShownOk = (m.flags & PANEL_ST_FROM_OK) != 0;
     _status.toShownRH = _status.toShownOk ? m.toRhCenti / 100.0f : NAN;

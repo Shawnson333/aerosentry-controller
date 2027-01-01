@@ -65,7 +65,7 @@
     <label>Manual dryer rest, hours
       <select id="offHr"><option selected>1</option><option>2</option><option>3</option></select>
     </label>
-    <label>Auto target, From-Engine %
+    <label>Auto target, From-Engine raw %
       <select id="target"><option>15</option><option selected>20</option><option>25</option><option>30</option></select>
     </label>
   </main>
@@ -76,10 +76,18 @@
       const el = document.getElementById(id);
       el.textContent = valid && value != null ? value + suffix : "offline";
     }
+    function showRh(id, valid, raw, corrected) {
+      const el = document.getElementById(id);
+      if (valid && Number.isFinite(corrected)) {
+        el.textContent = (corrected > 100 ? ">100" : corrected.toFixed(1)) + "% RH @ ambient";
+      } else {
+        showValue(id, valid, raw, "% raw (uncorrected)");
+      }
+    }
     function render(s) {
       document.getElementById("mode").textContent = s.mode || "—";
-      showValue("to", s.toValid, s.toRh, "%");
-      showValue("from", s.fromValid, s.fromRh, "%");
+      showRh("to", s.toValid, s.toRh, s.ambientValid ? s.toAtAmbient : null);
+      showRh("from", s.fromValid, s.fromRh, s.ambientValid ? s.fromAtAmbient : null);
       showValue("chamber", s.chamberValid, s.chamberF, " F");
       document.getElementById("chip").textContent = s.chipC == null ? "—" : s.chipC + " C";
       const valve = document.getElementById("valve");

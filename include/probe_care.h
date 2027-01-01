@@ -63,6 +63,9 @@ void probeCareRechargeEnded();
 
 /* Smoothed humidity for the user screens. False when there is nothing to show. */
 bool probeDisplayRH(Probe probe, float &rh);
+#ifdef AEROSENTRY_BOARD_8DI8RO
+float probeAmbientRH(Probe probe);
+#endif
 
 /* One line for the Admin / bench screen: state, dew point spread, dried age. */
 void probeStateText(Probe probe, char* buf, size_t size);

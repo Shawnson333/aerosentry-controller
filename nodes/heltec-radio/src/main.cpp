@@ -24,7 +24,7 @@ static size_t lineLen = 0;
    piece from the radio task spliced them with loop() output: on 2026-11-29 about one STATUS line
    in seven reached the bridge torn, and the page showed sensors going offline. */
 struct OutLine {
-    char text[320];
+    char text[384];
 };
 static QueueHandle_t lineQueue = nullptr;
 static volatile uint32_t linesLost = 0;
@@ -99,7 +99,7 @@ static void onReceive(const uint8_t *mac, const uint8_t *data, int len) {
     }
     if (data[1] == LINK_KIND_STATUS) {
         LinkStatus status;
-        char ambient[64];
+        char ambient[128];
         if (!decodeRadioStatus(data, len, status, ambient, sizeof(ambient))) return;
         char toRh[12], fromRh[12], chamberF[12], chipC[12];
         formatCenti(toRh, sizeof(toRh), status.toRhCenti);

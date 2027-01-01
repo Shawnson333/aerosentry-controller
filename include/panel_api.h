@@ -32,6 +32,7 @@ struct PanelStatus {
     bool purgeRecent;
     float chipC;                // NaN when there is no reading
     bool toShownOk, fromShownOk;
+    bool rhAtAmbient;
     float toShownRH, fromShownRH;  // smoothed values for the user screen
     bool ambientOk, chamberOk, ventOk;  // 8DI-8RO (link version 2); never set on the 4.3 single board
     float ambientRH, ambientC;

@@ -24,7 +24,7 @@ void uiService() {
     if (millis() - lastUiTick >= 1000UL) {
         uiUpdateDateTime(st.clockText);
         uiUpdateStatus(st.statusText);
-        uiUpdateSensors(st.toShownRH, st.fromShownRH, st.toShownOk, st.fromShownOk);
+        uiUpdateSensors(st.toShownRH, st.fromShownRH, st.toShownOk, st.fromShownOk, st.rhAtAmbient);
         uiUpdateExtras(st);
         uiUpdateEngineHeatButton(st);
         uiUpdateEngineHeatPage();

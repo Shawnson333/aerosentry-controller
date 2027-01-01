@@ -544,6 +544,10 @@ static void testPanelGetsNewFields() {
     reset("8DI-8RO panel shows ambient, chamber and vent Pa (link version 2); greyed when the readings go");
     Plant8 p;
     p.useClient = true;
+    hostBoard.sht[0].tempC = 31.0f;
+    hostBoard.sht[0].rh = 10.0f;
+    hostBoard.sht[1].tempC = 40.0f;
+    hostBoard.sht[1].rh = 50.0f;
     hostBoard.sht[2].rh = 55.5f;
     hostBoard.sht[2].tempC = 18.0f;
     p.idlePa = 12.3f;
@@ -551,12 +555,19 @@ static void testPanelGetsNewFields() {
     const PanelStatus& st = client.status();
     EXPECT(client.linkUp(), "client link not up");
     EXPECT(PANEL_LINK_VERSION == 3, "link version %d", PANEL_LINK_VERSION);
+    EXPECT(st.rhAtAmbient && st.toShownOk && fabsf(st.toShownRH - 21.8f) < 0.2f,
+           "expected corrected To, got %.2f", st.toShownRH);
+    EXPECT(st.fromShownOk && st.fromShownRH > 100 && st.fromShownRH < 101,
+           "missing supersaturation marker %.2f", st.fromShownRH);
+    EXPECT(fabsf(sensors.toEngineRH - 10.0f) < 0.1f && logHas(" to=21.") && logHas(" toKpa=0.44"),
+           "raw input or ambient log incorrect");
     EXPECT(st.ambientOk && fabsf(st.ambientRH - 55.5f) < 0.1f && fabsf(st.ambientC - 18.0f) < 0.11f,
            "ambient %d %.2f%% %.2fC", (int)st.ambientOk, st.ambientRH, st.ambientC);
     EXPECT(st.chamberOk && fabsf(st.chamberF - 70.0f) < 0.6f, "chamber %d %.1fF", (int)st.chamberOk, st.chamberF);
     EXPECT(st.ventOk && fabsf(st.ventPa - 12.3f) < 0.4f, "vent %d %.2f Pa", (int)st.ventOk, st.ventPa);
     hostBoard.muxPresent = false;
     runFor(p, 5000);
+    EXPECT(!st.toShownOk && !st.fromShownOk, "stale ambient corrections still visible");
     EXPECT(!st.ambientOk && !st.chamberOk && !st.ventOk, "stale readings still shown as valid (%d %d %d)",
            (int)st.ambientOk, (int)st.chamberOk, (int)st.ventOk);
 }
@@ -573,20 +584,22 @@ static void testAmbientRadio() {
     radioLinkNotePeer(BRIDGE_MAC8);
     hostNowMs += REMOTE_STATUS_INTERVAL_MS;
     LinkStatus base = {};
-    char suffix[64] = {};
+    char suffix[128] = {};
     auto check = [&](const char* expected) {
         hostLastSendLen = 0;
         radioLinkUpdate();
-        EXPECT(hostLastSendLen == 19, "ambient status length %u", (unsigned)hostLastSendLen);
+        EXPECT(hostLastSendLen == 23, "ambient status length %u", (unsigned)hostLastSendLen);
         EXPECT(decodeRadioStatus(hostLastSend, hostLastSendLen, base, suffix, sizeof(suffix)),
                "Heltec failed to decode controller status");
-        EXPECT(!strcmp(suffix, expected), "wrong ambient suffix: %s", suffix);
+        EXPECT(suffix == std::string(expected) + " toAtAmbientCenti=-1 fromAtAmbientCenti=-1", "wrong ambient suffix: %s", suffix);
     };
     sensors.ambientValid = true;
     sensors.ambientRH = 35.0f;
     sensors.ambientTemp = 21.0f;
     sensors.ambientTimestamp = hostNowMs;
     check(" ambientValid=1 ambientC=21.0 ambientRh=35.00");
+    EXPECT(decodeRadioStatus(hostLastSend, 19, base, suffix, sizeof(suffix)) &&
+           !strcmp(suffix, " ambientValid=1 ambientC=21.0 ambientRh=35.00"), "legacy ambient status");
     EXPECT(decodeRadioStatus(hostLastSend, 15, base, suffix, sizeof(suffix)) && !suffix[0], "legacy status");
     EXPECT(!decodeRadioStatus(hostLastSend, 18, base, suffix, sizeof(suffix)), "short packet accepted");
     EXPECT(!decodeRadioStatus(hostLastSend, 20, base, suffix, sizeof(suffix)), "long packet accepted");
@@ -608,6 +621,17 @@ static void testAmbientRadio() {
     check(" ambientValid=1 ambientC=0.0 ambientRh=41.25");
     sensors.ambientTemp = NAN;
     check(" ambientValid=0 ambientC=- ambientRh=-");
+    sensors.ambientTemp = 20.0f;
+    sensors.toValid = sensors.fromValid = true;
+    sensors.toTimestamp = sensors.fromTimestamp = hostNowMs;
+    sensors.toEngineRH = sensors.fromEngineRH = 50;
+    sensors.toEngineTemp = 40;
+    sensors.fromEngineTemp = 20;
+    probeCareUpdate(SystemMode::IDLE);
+    radioLinkUpdate();
+    EXPECT(decodeRadioStatus(hostLastSend, hostLastSendLen, base, suffix, sizeof(suffix)) &&
+           strstr(suffix, " toAtAmbientCenti=10001 fromAtAmbientCenti=5000") &&
+           base.toRhCenti == 5000, "corrected radio fields or raw data wrong: %s", suffix);
 }
 
 static void sendHeatRemote(const uint8_t* mac, uint8_t code) {

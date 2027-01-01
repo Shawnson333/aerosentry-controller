@@ -211,18 +211,17 @@ void uiUpdateExtras(const PanelStatus& st) {
     lv_obj_clear_flag(extrasLabel, LV_OBJ_FLAG_HIDDEN);
 }
 
-void uiUpdateSensors(float toRH, float fromRH, bool toValid, bool fromValid) {
-    char buf[40];
-    if (toEngineLabel != nullptr) {
-        if (toValid) snprintf(buf, sizeof(buf), "To Engine\n%.0f %%", toRH);
-        else snprintf(buf, sizeof(buf), "To Engine\n-- %%");
-        lv_label_set_text(toEngineLabel, buf);
-    }
-    if (fromEngineLabel != nullptr) {
-        if (fromValid) snprintf(buf, sizeof(buf), "From Engine\n%.0f %%", fromRH);
-        else snprintf(buf, sizeof(buf), "From Engine\n-- %%");
-        lv_label_set_text(fromEngineLabel, buf);
-    }
+void uiUpdateSensors(float toRH, float fromRH, bool toValid, bool fromValid, bool rhAtAmbient) {
+    auto show = [rhAtAmbient](lv_obj_t* label, const char* name, float rh, bool valid) {
+        if (!label) return;
+        char value[12] = "--";
+        if (valid) snprintf(value, sizeof(value), "%.0f", rh);
+        char buf[48];
+        snprintf(buf, sizeof(buf), "%s\n%s%% %s", name, valid && rh > 100 ? ">100" : value, rhAtAmbient ? "@ Amb" : "raw");
+        lv_label_set_text(label, buf);
+    };
+    show(toEngineLabel, "To Engine", toRH, toValid);
+    show(fromEngineLabel, "From Engine", fromRH, fromValid);
 }
 
 static void cbTitle(lv_event_t* e) {

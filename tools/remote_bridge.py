@@ -44,7 +44,10 @@ STATUS_NUMBERS = ("toRh", "fromRh", "chamberF", "chipC")
 EVENT_KEYS = ("mode", "running", "relays", "valve", "autoRecharge", "engineHeat", "engineHeatOn", "pump", "heat", "fan")
 SENSORS = (("toValid", "toRh"), ("fromValid", "fromRh"), ("chamberValid", "chamberF"))
 
-NO_AMBIENT = {"ambientValid": False, "ambientC": None, "ambientRh": None}
+AMBIENT_KEYS = {"ambientValid", "ambientC", "ambientRh"}
+CORRECTED_KEYS = {"toAtAmbientCenti", "fromAtAmbientCenti"}
+NO_AMBIENT = {"ambientValid": False, "ambientC": None, "ambientRh": None,
+              "toAtAmbient": None, "fromAtAmbient": None}
 
 # The published state: what the page gets. Guarded by status_lock.
 status = {
@@ -107,7 +110,7 @@ def parse_status(line):
     base = {"mode", *STATUS_FLAGS, *STATUS_NUMBERS}
     if set(fields) == base:
         fields.update(NO_AMBIENT)  # Legacy Heltec, even immediately after an upgrade/rollback.
-    elif set(fields) == base.union(NO_AMBIENT):
+    elif set(fields) in (base | AMBIENT_KEYS, base | AMBIENT_KEYS | CORRECTED_KEYS):
         if fields["ambientValid"] not in ("0", "1"):
             return None
         if fields["ambientValid"] == "1":
@@ -139,6 +142,15 @@ def parse_status(line):
     for valid_key, number_key in SENSORS:
         if fields[valid_key] and fields[number_key] is None:
             return None
+    for side in ("to", "from"):
+        key = side + "AtAmbient"
+        try:
+            centi = int(fields.pop(key + "Centi", "-1"))
+        except ValueError:
+            return None
+        if not -1 <= centi <= 10001:
+            return None
+        fields[key] = centi / 100 if centi >= 0 and fields["ambientValid"] and fields[side + "Valid"] else None
     return fields
 
 

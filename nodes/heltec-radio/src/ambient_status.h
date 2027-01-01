@@ -7,7 +7,7 @@
 // Keep the old serial format for legacy controllers. Never interpret a short
 // packet as containing a reading, even if the validity bit was set.
 inline bool decodeRadioStatus(const uint8_t* data, size_t len, LinkStatus& status, char* suffix, size_t capacity) {
-    if (len != sizeof(LinkStatus) && len != sizeof(LinkStatusAmbient)) return false;
+    if (len != sizeof(LinkStatus) && len != sizeof(LinkStatusAmbient) && len != sizeof(LinkStatusCorrected)) return false;
     if (data[0] != AEROSENTRY_LINK_MAGIC || data[1] != LINK_KIND_STATUS || !capacity) return false;
     memcpy(&status, data, sizeof(status));
     suffix[0] = '\0';
@@ -26,5 +26,12 @@ inline bool decodeRadioStatus(const uint8_t* data, size_t len, LinkStatus& statu
         n = snprintf(suffix, capacity, " ambientValid=1 ambientC=%s%d.%d ambientRh=%u.%02u",
                      t < 0 ? "-" : "", magnitude / 10, magnitude % 10, rh / 100, rh % 100);
     }
-    return n >= 0 && (size_t)n < capacity;
+    if (n < 0 || (size_t)n >= capacity) return false;
+    if (len == sizeof(LinkStatusAmbient)) return true;
+    LinkStatusCorrected corrected;
+    memcpy(&corrected, data, sizeof(corrected));
+    const int to = corrected.toAtAmbientCenti, from = corrected.fromAtAmbientCenti;
+    if (to < -1 || to > 10001 || from < -1 || from > 10001) return false;
+    const int extra = snprintf(suffix + n, capacity - n, " toAtAmbientCenti=%d fromAtAmbientCenti=%d", to, from);
+    return extra >= 0 && (size_t)extra < capacity - n;
 }

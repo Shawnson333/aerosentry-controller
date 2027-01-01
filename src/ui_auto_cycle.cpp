@@ -104,7 +104,7 @@ void uiShowAutoCycle() {
         lv_obj_set_style_text_font(title, &lv_font_montserrat_36, 0);
 
         lv_obj_t* hint = lv_label_create(autoScreen);
-        lv_label_set_text(hint, "Dries From-Engine, then samples hourly.\nTo-Engine still stops the cycle at 40%.");
+        lv_label_set_text(hint, "Uses raw From-Engine RH, then samples hourly.\nTo-Engine still stops at 40% raw RH.");
         lv_obj_set_width(hint, 700);
         lv_label_set_long_mode(hint, LV_LABEL_LONG_WRAP);
         lv_obj_set_style_text_align(hint, LV_TEXT_ALIGN_CENTER, 0);

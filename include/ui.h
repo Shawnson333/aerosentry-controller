@@ -73,7 +73,7 @@ const char* uiRechargeFirstText();
 void uiUpdateDateTime(const char *text);
 
 /* Update sensor values shown on the Main screen. Invalid readings display "--". */
-void uiUpdateSensors(float toRH, float fromRH, bool toValid, bool fromValid);
+void uiUpdateSensors(float toRH, float fromRH, bool toValid, bool fromValid, bool rhAtAmbient);
 /* Ambient, chamber and vent line (link version 2); hidden when none is valid. */
 struct PanelStatus;
 void uiUpdateExtras(const PanelStatus& st);

@@ -25,6 +25,12 @@ Both GET /api/status and its since= long poll use the same top-level fields. Tre
 
 The bridge accepts the exact legacy USB STATUS fields or that same set plus ambientValid, ambientC and ambientRh. An explicit invalid sample immediately clears both numbers. A valid pair requires finite Celsius and RH in [0,100]. Missing radio updates expire ambient after 15 seconds of serial silence, separately from the 25-second link timeout. Ambient-only changes advance version and wake long polls. There is no ambient command.
 
+### Corrected line humidity (2027-01-01)
+
+The 23-byte controller status retains the 19-byte prefix and appends signed To/From centi-percent at ambient temperature. The updated Heltec accepts 15, 19 or 23 bytes. Only the last adds both `toAtAmbientCenti` and `fromAtAmbientCenti` to the ambient STATUS line. Values: -1 missing, 0..10000 percent x 100, 10001 above 100%. Upgrade the Python bridge and Heltec before the controller.
+
+Both status endpoints add nullable `toAtAmbient` and `fromAtAmbient` in percent. Display 100.01 as `>100%`, not a precise value. Legacy status, loss of ambient or line validity, ambient expiry or disconnect clears the relevant corrections. Raw `toRh`/`fromRh` remain unchanged. Label raw fallback explicitly. Dryer targets and safety controls have not changed.
+
 ### Commands
 
 POST `/api/command` with JSON. Use a closed set of command types. Example for an automatic dryer start with Auto Recharge disabled by design

@@ -53,6 +53,21 @@ class AmbientBridgeTests(unittest.TestCase):
         self.assertIsNone(parse(self.valid + " ambientRh=42"))
         self.assertIsNone(parse(self.valid + " extra=1"))
 
+    def test_corrected_rh_and_rollback(self):
+        b = remote_bridge
+        line = self.valid + " toAtAmbientCenti=10001 fromAtAmbientCenti=1340"
+        b.parse_line(line)
+        self.assertEqual((b.status["toAtAmbient"], b.status["fromAtAmbient"]), (100.01, 13.4))
+        self.assertEqual(b.status["toRh"], 10.0)
+        self.assertIsNone(b.parse_status(line.replace("10001", "10002")))
+        self.assertIsNone(b.parse_status(self.valid + " toAtAmbientCenti=42"))
+        self.assertIsNone(b.parse_status(line.replace("toValid=1", "toValid=0"))["toAtAmbient"])
+        self.assertIsNone(b.parse_status(line.replace("ambientValid=1", "ambientValid=0"))["fromAtAmbient"])
+        version = b.version
+        b.parse_line(self.valid)
+        self.assertGreater(b.version, version)
+        self.assertIsNone(b.status["fromAtAmbient"])
+
     def test_clear_recover_and_disconnect(self):
         b = remote_bridge
         for line in [self.legacy, self.legacy + " ambientValid=0 ambientC=21 ambientRh=35"]:

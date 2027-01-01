@@ -76,5 +76,12 @@ struct __attribute__((packed)) LinkStatusAmbient {
     int16_t ambientCTimes10;
     uint16_t ambientRhCenti;
 };
+
+struct __attribute__((packed)) LinkStatusCorrected {
+    LinkStatusAmbient ambient;
+    int16_t toAtAmbientCenti;    // -1 unavailable, 10001 above saturation
+    int16_t fromAtAmbientCenti;
+};
 #pragma pack(pop)
-static_assert(sizeof(LinkStatus) == 15 && sizeof(LinkStatusAmbient) == 19, "Unexpected radio status layout");
+static_assert(sizeof(LinkStatus) == 15 && sizeof(LinkStatusAmbient) == 19 && sizeof(LinkStatusCorrected) == 23,
+              "Unexpected radio status layout");

@@ -91,6 +91,7 @@ enum PanelResult : uint8_t {
 #define PANEL_ST_AMBIENT_OK     0x1000  // version 2: ambientRhCenti / ambientCTimes10 valid (8DI-8RO)
 #define PANEL_ST_CHAMBER_OK     0x2000  // version 2: chamberFTimes10 valid
 #define PANEL_ST_VENT_OK        0x4000  // version 2: ventDeciPa valid (8DI-8RO, 0.1 Pa on the sensor's datasheet scale)
+#define PANEL_ST_RH_AT_AMBIENT  0x8000  // line RH at ambient temperature; 10001 means >100%
 
 #pragma pack(push, 1)
 struct PanelPollMsg {

@@ -1129,6 +1129,8 @@ static void testPanelClientCommands() {
     Plant p;
     runFor(p, 40000);
     EXPECT(hostClient.linkUp(), "panel client never heard the controller");
+    EXPECT(!hostClient.status().rhAtAmbient && hostClient.status().toShownOk,
+           "single-board readings must stay raw without an ambient probe");
     EXPECT(strcmp(hostClient.status().statusText, "No link to the controller") != 0, "status still says no link");
     hostClient.start(Command::START_PURGE, clientResult);
     runFor(p, 1000);

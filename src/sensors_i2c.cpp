@@ -32,6 +32,8 @@
 #include "config.h"
 #include "espnow_rx.h"
 #include "probe_heat.h"
+#include "probe_care.h"
+#include "humidity.h"
 #include "sht_probe.h"
 #include <Wire.h>
 #include <math.h>
@@ -379,6 +381,12 @@ static void collectJob() {
 
 static void printLine() {
     const uint32_t now = millis();
+    const float to = probeAmbientRH(Probe::TO_ENGINE);
+    const float from = probeAmbientRH(Probe::FROM_ENGINE);
+    Serial.printf("RHambient %lu to=%.2f from=%.2f toKpa=%.3f fromKpa=%.3f\n",
+                  (unsigned long)now, to, from,
+                  toEngineReady() && !probeBusy(Probe::TO_ENGINE) ? vapourKpa(sensors.toEngineRH, sensors.toEngineTemp) : NAN,
+                  fromEngineReady() && !probeBusy(Probe::FROM_ENGINE) ? vapourKpa(sensors.fromEngineRH, sensors.fromEngineTemp) : NAN);
     Serial.printf("%lu ms Sensors To %.1f%% %.1fC%s | From %.1f%% %.1fC%s | Amb %.1f%% %.1fC%s | chamber %.1fF%s | "
                   "press %ld%s | heat %02X/%02X | mux %s, resets %lu\n",
                   (unsigned long)now, sensors.toEngineRH, sensors.toEngineTemp, sensors.toValid ? "" : " --",

@@ -1,6 +1,7 @@
 /* SHT40 probe drying policy and trusted readings. See probe_care.h. */
 
 #include "probe_care.h"
+#include "humidity.h"
 #include "config.h"
 #include "sensors.h"
 #include "statemachine.h"
@@ -114,6 +115,12 @@ uint32_t maintenanceInterval(ProbeCare& c, uint32_t now, uint8_t& pulses) {
 }
 
 void updateDisplay(ProbeCare& c, uint32_t now) {
+#ifdef AEROSENTRY_BOARD_8DI8RO
+    if (!ambientReady()) {
+        c.displayValid = false;
+        return;
+    }
+#endif
     if (!readyOf(c.probe)) {
         // Hold through a short dropout; blank only when the reading is really gone.
         if (c.displayValid && now - c.displayUpdatedMs > SENSOR_STALE_MS) c.displayValid = false;
@@ -121,9 +128,17 @@ void updateDisplay(ProbeCare& c, uint32_t now) {
     }
     if (probeBusy(c.probe)) return;  // hold the last clean value while heating / recovering
     const uint32_t stamp = stampOf(c.probe);
-    if (stamp == c.displayStamp) return;
+    if (c.displayValid && stamp == c.displayStamp) return;
+#ifdef AEROSENTRY_BOARD_8DI8RO
+    const float rh = probeAmbientRH(c.probe);
+    if (!isfinite(rh)) {
+        c.displayValid = false;
+        return;
+    }
+#else
     const float rh = rhOf(c.probe);
-    if (!c.displayValid) {
+#endif
+    if (!c.displayValid || (rh > 100.0f) != (c.displayRH > 100.0f)) {
         c.displayRH = rh;
     } else {
         const float dt = (float)(stamp - c.displayStamp);
@@ -248,8 +263,18 @@ void probeCareUpdate(SystemMode mode) {
     }
 }
 
+#ifdef AEROSENTRY_BOARD_8DI8RO
+float probeAmbientRH(Probe probe) {
+    if (!ambientReady() || !readyOf(probe) || probeBusy(probe)) return NAN;
+    return rhAtAmbientC(rhOf(probe), tempOf(probe), sensors.ambientTemp);
+}
+#endif
+
 bool probeDisplayRH(Probe probe, float &rh) {
     const ProbeCare& c = careFor(probe);
+#ifdef AEROSENTRY_BOARD_8DI8RO
+    if (!ambientReady() || !readyOf(probe) || millis() - c.displayUpdatedMs > SENSOR_STALE_MS) return false;
+#endif
     if (!c.displayValid) return false;
     rh = c.displayRH;
     return true;

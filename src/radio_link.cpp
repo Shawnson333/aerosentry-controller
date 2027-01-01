@@ -16,6 +16,8 @@
 #include "config.h"
 #include "link_packet.h"
 #include "relay.h"
+#include "probe_care.h"
+#include "humidity.h"
 #include "sensors.h"
 #include "statemachine.h"
 #include <esp_now.h>
@@ -165,10 +167,13 @@ static void sendStatus() {
     buildStatus(status);
     status.sequence = statusSequence++;
 #ifdef AEROSENTRY_BOARD_8DI8RO
-    LinkStatusAmbient packet = {status, INT16_MIN, UINT16_MAX};
+    LinkStatusCorrected packet = {{status, INT16_MIN, UINT16_MAX}, -1, -1};
     if (status.flags2 & (LINK_FLAG_AMBIENT >> 8)) {
-        packet.ambientCTimes10 = (int16_t)lroundf(sensors.ambientTemp * 10.0f);
-        packet.ambientRhCenti = (uint16_t)lroundf(sensors.ambientRH * 100.0f);
+        packet.ambient.ambientCTimes10 = (int16_t)lroundf(sensors.ambientTemp * 10.0f);
+        packet.ambient.ambientRhCenti = (uint16_t)lroundf(sensors.ambientRH * 100.0f);
+        float rh;
+        if (probeDisplayRH(Probe::TO_ENGINE, rh)) packet.toAtAmbientCenti = displayRhCenti(rh);
+        if (probeDisplayRH(Probe::FROM_ENGINE, rh)) packet.fromAtAmbientCenti = displayRhCenti(rh);
     }
     sendPacket((const uint8_t *)&packet, sizeof(packet));
 #else

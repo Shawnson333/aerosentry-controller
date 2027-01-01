@@ -5,6 +5,7 @@
 
 #include "panel_server.h"
 #include "panel_api.h"
+#include "humidity.h"
 #include "panel_link.h"
 #include "config.h"
 #include <Arduino.h>
@@ -129,6 +130,7 @@ static void sendStatus(uint16_t seq, bool versionBad) {
     if (st.config.allowAutoRecharge) f |= PANEL_ST_AUTO_RECHARGE;
     if (versionBad) f |= PANEL_ST_VERSION_BAD;
     if (st.ambientOk) f |= PANEL_ST_AMBIENT_OK;
+    if (st.rhAtAmbient) f |= PANEL_ST_RH_AT_AMBIENT;
     if (st.chamberOk) f |= PANEL_ST_CHAMBER_OK;
     if (st.ventOk) f |= PANEL_ST_VENT_OK;
     m.flags = f;
@@ -136,8 +138,8 @@ static void sendStatus(uint16_t seq, bool versionBad) {
     m.onMinutes = st.config.dryerOnMinutes;
     m.offHours = (uint8_t)st.config.dryerOffHours;
     m.targetRH = st.config.dryerTargetRH;
-    m.toRhCenti = centi(st.toShownOk, st.toShownRH);
-    m.fromRhCenti = centi(st.fromShownOk, st.fromShownRH);
+    m.toRhCenti = st.toShownOk ? displayRhCenti(st.toShownRH) : -1;
+    m.fromRhCenti = st.fromShownOk ? displayRhCenti(st.fromShownRH) : -1;
     m.chipCTimes10 = (st.chipC == st.chipC) ? (int16_t)lroundf(st.chipC * 10.0f) : (int16_t)-1;
     m.epoch = (uint32_t)systemClockEpoch();
     m.lastCmdId = lastCmdId;
