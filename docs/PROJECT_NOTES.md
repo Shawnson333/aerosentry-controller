@@ -1,6 +1,12 @@
 # AeroSentry Project Notes
 
-Newest sections are at the end. The latest is "2026-11-24 v1 beta build". Several older sections are stale;
+> **CURRENT V1-BETA TARGET | JANUARY 31, 2027**
+>
+> [January 1 controller overhaul and release criteria](#v1-beta-january-2027). Read this before using earlier Recharge tuning notes.
+> Success means verified dry air after cooling, repeatable recovery and safe fault handling, not maximum heat time.
+> This is a development target, not clearance for aircraft use.
+
+Newest sections are at the end. Several older sections are stale;
 `docs/HANDOFF.md` section 4 lists them, and where a note and the code disagree, the code wins.
 
 ## Audit restoration — 2026-11-20 (logger disabled + display restored)
@@ -1587,3 +1593,55 @@ Commits f26ea48..HEAD on v1-beta (local, not pushed). Panel (COM4) AND controlle
 - Each completed 8DI-8RO pair adds an NTC line to the existing USB/SD text tee (not CSV). First number is A0 job start in controller ms. A0 and A1 show signed counts and volts. wait0/wait1 are scheduled job start to read attempt in ms, gap is A0 read attempt to A1 job start, not hardware conversion-ready measurements. chamberC=-- valid=0 marks rejected pairs; failed= identifies incomplete acquisition stages.
 - No extra bus transactions, filtering, control or threshold changes. 12 focused 8DI-8RO sensor checks passed including invalid rail and acquisition timing; controller-8di8ro-sim7080 built. Actual USB/SD output, loop timing and spike cause unverified.
 - 02:32:31 Authorized capture stop after MAC and PID verification; PID 13444 stopped, launcher 7004 exited. Final read confirmed 01:04:37-02:28:45 (84 min 8 s), S01 USER_STOP. 5030 sensor lines, zero flagged, zero Wire.cpp errors during this run, nine isolated chamber jumps. Last To 4.7% / 23.3 C. Panel USB disconnected, unit AC off, modem confirmed unpowered. No flash yet.
+
+## 2027-01-01 Chamber ADC diagnostic deployment
+
+- Controller only, controller-8di8ro-sim7080 COM11 E8:F6:0A:D7:15:A4. Verified origin v1-beta and flash-controller-2027-01-01-2 at 4dfe77b before upload. Upload hash verified, reset by uploader. No post-flash capture, test or live verification yet.
+- 02:35:35 Started authorized passive COM11 capture captures/purge-adc-20270101-023535.txt for 14 h, AC off. First minute 61/61 valid ADC pairs, A0 2.998-3.062 V, A1 3.323-3.404 V, wait0 9-11 ms, gap 1-2 ms, wait1 9-10 ms, chamber 76.7-87.3 F. No flagged sensors or Wire errors. E02 with disconnected panel, RO6 released after 3 s. USB diagnostics verified, SD not reverified. Owner confirmed awake operator planned throughout next 12 h run.
+- Owner reported AC on, Purge off. Authorized comparison 02:38:20-02:39:20 vs 02:35:36-02:36:36 USB only: median A0 3.314 vs 3.027 V, A1 3.682 vs 3.362 V, chamber 81.2 vs 80.7 F. AC-on A1 range 3.664-3.694 V, 59 valid pairs, zero Wire errors. Both channels shifted ~9.5%. Physical voltage unverified; hold before long test.
+- 02:40:07 Owner reported Purge starting. No independent confirmation or additional log read. Recommended stopping and isolating AC pending verification of the indicated rail voltage.
+- 02:41 Owner confirmed Purge started and intends to defer rail check. No further log access or hardware actions.
+- Authorized 11:36:38 snapshot: 12 h Admin Purge from 02:40:06, no stop or restart, 32076 valid pairs and sensor lines from 02:40:00, zero Wire errors or flagged readings. First/latest ~30 min median To RH 4.7/5.1%, ambient-equivalent 7.1/10.1%. Estimated 24-29 g at 300-360 L/h or 46 g at 582 L/h using ambient as inlet. Not a measured mass.
+- 15 isolated chamber jumps >=20 F. Median absolute departures from neighboring average for these samples A0 0.010 V, A1 0.176 V. A0 dipped at 02:47:39 and A1 at 02:58:57; cannot distinguish ADC fault from real voltage changes. Run A1 median 3.632 V. Physical rail check outstanding.
+
+## 2027-01-01 Completed 12 h Admin Purge (4dfe77b)
+
+- Authorized USB snapshot through 14:54:11. 02:40:06.749 to 14:40:07.071 (43200.322 s), S25 PURGE_MAX_TIME, output register 0x15 to 0x05 to 0x00. All 1439 running records pump=1 heat=0 fan=1. 43035 valid sensor lines and ADC pairs, longest sensor interval 1.421 s. No Wire errors during run; mux resets stayed at 1.
+- 14:40:07.075 Wire requestFrom error -1 (10 ms after logged 0x00), NTC failed=A0-read at .087, chamber flagged invalid at .341. Later valid again. USB arrival timing suggests switching correlation, not proof. Evaluate bounded retry of failed transactions without refreshing stale data or delaying protection; cannot catch valid-looking spikes alone.
+- First/last 30 min medians: ambient 63.0/70.7 F and 74.4/65.5% RH, From 71.2/80.8 F, To 74.8/95.0 F and 4.7/6.1% RH, chamber 81.1/91.6 F. Hourly median To RH at ambient temperature: 7.28, 8.42, 8.90, 9.05, 9.20, 9.36, 9.52, 9.68, 9.96, 10.51, 11.33, 12.90%. Final half hour 13.4%. Raw peak 6.4%. Drying continued, saturation not established.
+- Integrated vapor pressure difference at inlet temperature over 43198.64 s. At assumed 582 L/h, 63.66 g using ambient or 66.88 g using From. At 300-360 L/h, 32.81-39.38 or 34.47-41.37 g respectively. Flow unverified, not measured mass or total bed loading.
+- 17 isolated chamber jumps >=20 F vs adjacent readings agreeing within 10 F over 1.7-2.6 s. All 16 low jumps coincided with A1 dips 146-189 mV vs neighbor average; one high with A0 dip 177 mV. Waits 9-11 ms on those pairs. Run median A1 3.628 V, post-run 3.6975 V at 14:54:11. Check physical supply independently. SD not read; passive capture still active.
+
+<a id="v1-beta-january-2027"></a>
+
+## 2027-01-01 V1-BETA MILESTONE - corrected RH, relay scheduling and Recharge strategy
+
+**Software ready for review, not deployed.** Controller `a8e6521` shares the existing Magnus calculation, `eafa871` adds telemetry, `2e17b86` adds scheduling. Android `a7db89b` consumes the telemetry. Installed controller remains `4dfe77b`. Do not confuse a passing build with hardware validation.
+
+### What changed and why
+
+The 12 h Purge's final 30 minutes measured 6.1% RH at the warm outlet but 13.4% at ambient temperature. Compare both lines at the same temperature; this is an estimate, not a measurement inside the engine. Preserve the dry closed loop. Dry return air is expected, not a reason to draw in outside moisture. A bed-capacity challenge belongs on the disconnected bench, not in routine drying.
+
+The 12 h run had no Wire errors until shutdown. Separate that switching problem from the ADC excursions during steady running. A timing change cannot establish that the chamber temperature is trustworthy.
+
+### Delivered in code
+
+- On 8DI-8RO, convert each clean line sample to RH at ambient temperature before existing display smoothing. Panel flag 0x8000, additive 23-byte radio status, updated Heltec, bridge/web and separate android-app Monitor. Above 100% shown as >100%. Legacy telemetry remains raw. USB/SD text adds RHambient with instantaneous corrected percentages and vapor pressure in kPa; raw sensor lines, SD CSV and all control decisions unchanged.
+- Separate scheduling change: after a verified output transition, defer new routine SHT measurements only, at most 100 ms past due. Never wait on the relay path, hold an active conversion, defer chamber or pressure work or refresh timestamps on failure. No guarantee of error reduction; this does not address the 17 isolated ADC anomalies.
+- Offline: 81 focused 8DI checks, 13 legacy checks, 33 Python tests and five web display cases passed. Both controller variants, panel, standalone and Heltec radio built. Android ContractTest 13 passed and debug APK built on android-app. No live deployment, SD validation, actual timing comparison or full simulation.
+
+### Proposed operating strategy - not enabled
+
+| Decision | Candidate for a 20% engine target | Evidence needed |
+| --- | --- | --- |
+| Recharge needed | Evaluate at 15%, confirm at 17% corrected outlet under representative flow | Compare sustained clean samples and reject stagnant air, invalid ambient or probe recovery. Define hysteresis at the 15% boundary. |
+| Heat complete | Retain 243 F target, 238 F restart, 260 F trip, 8 h maximum at temperature. Keep vent checks, 15 min soak, 30/20 s for 20 min then 60/20 s. | Trend excess exhaust vapor pressure, not hot RH. No automatic extension or early termination. |
+| Ready for drying | After verified cooling, vented line purge and independent checks, aim for <=12% corrected flowing outlet and evaluate <=15% as the restored bed criterion. | Compare repeatable next-run drying performance. Existing two 25% safety checks and 40% raw saturation protection remain unchanged. No automatic second heat cycle. |
+
+**Power investigation, not a wiring change:** verify the nominal 3.3 V rail, ADC A1 and 5 V pin independently under the intended supply configurations. Verify available current, transients, pull-ups, backfeeding and enclosure temperature. The [ProtoSupplies PWR-25](https://protosupplies.com/product/ams1117-5v-to-3-3v-step-down-regulator-module/) is a three-pin assembled 5 V to 3.3 V linear module for bench evaluation, not a verified fix or a production selection. Do not parallel regulator outputs. Keep sensor logic at 3.3 V.
+
+### 30-day v1-beta progression (target 2027-01-31, not a release authorization)
+- Week 1: verify DC rails and ADC against independent measurements. Resolve abnormal voltage, grounding, signal integrity and thermistor spikes. Check 5 V source budget, USB behavior and backfeed before selecting a dedicated regulated 3.3 V sensor supply.
+- Week 2: after electrical clearance and separate approvals, validate corrected readings, missing probes, USB/SD, link migration, switching error counts per transition, sample age, STOP and fault handling. Continue supervised open-air loading without intervening Recharge if possible. Track idle gap and 15/17/20% crossings. Check closed-loop performance separately; do not waste dry return air merely to challenge the bed.
+- Week 3: only after thermal and vent clearance, qualify repeatable supervised reference Recharge and cooled drying performance. Evaluate <=15% corrected flowing outlet as a post target, 15% evaluation and 17% confirmed need for a 20% engine target. No promise eight hours achieves it. Compare two-minute samples vs existing safety checks. Resolve missing ambient handling, hysteresis, retry eligibility and total heat budget before any control changes.
+- Week 4: review evidence, independent protections, loss of sensors/power/comms, valve and vent verification, restart/lockout, alerts and endurance. Require a separate go/no-go and operator approval before any supervised aircraft trial. Defer adaptive termination, longer heat and automated second cycles until validated.

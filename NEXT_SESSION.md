@@ -1,5 +1,10 @@
 # Where we left off (2027-01-01)
 
+## Current - v1-beta target Jan 31, not cleared for aircraft testing
+- Installed: controller 4dfe77b, panel 1d45eb1, Heltec 37fa74f. No new flash, Android install or bridge restart. Last ADC capture scheduled to end ~16:35; end not verified. Earlier PID references are historical, not permission to access anything.
+- Start with [January v1-beta milestone](docs/PROJECT_NOTES.md#v1-beta-january-2027). Code: eafa871 corrected line RH for display/logging only, 23-byte radio status, panel flag, bridge/web; android-app a7db89b. Raw control inputs preserved. 2e17b86 adds 100 ms bounded deferral for new routine SHT jobs only. Five firmware builds, 94 focused host checks, 33 Python tests, five web cases, 13 Android contract tests and debug build passed. No full simulations or live verification. Update bridge and Heltec before controller; coordinate panel and Android. See docs/android/HANDOFF.md.
+- Next: verify physical supply and ADC anomalies before any powered testing. Keep Recharge off. Jan 31 release gates and open decisions in docs/PROJECT_NOTES.md. No automatic retry, threshold, thermal, relay map or pump profile changes approved.
+
 ## Jan 1 - both boards flashed at 1d45eb1
 - Verified USB identities and upload hashes, panel-43 COM4 then controller-8di8ro-sim7080 COM11. Both Jan 1 flash tags verified on origin. No Heltec or modem flash.
 - Authorized controller reboot: Idle, outputs 0x00 at boot, RTC ready, SD readback PASS. E08 and E01/E02 while HAT and panel off. Both captures finished and reviewed; none active.
@@ -9,7 +14,23 @@
 - Owner confirmed RO7 switched on and off from both panel and phone with AC off. Heater load untested. Owner verified short Admin 1 h Purge countdown and manual STOP, RO1/RO3/RO5 on then off. Automatic expiry untested.
 - Four owner-run jug fills: estimated median 9.74 L/min (585 L/h) assuming 3.83 L, including startup, not unrestricted flow. See PROJECT_NOTES. Reconfirm power, pump, Engine Heat and original dry vent connection before further tests.
 
-## Jan 1 - Purge and capture stopped
+## Jan 1 - 12 h Admin Purge COMPLETE; diagnostic capture last seen at 14:54
+- USB confirmed S25 at 14:40:07 after 12 h, outputs 0x00. Zero Wire errors during run; one A0 read failed just after shutdown. 16 low spikes with A1 dips and one high with A0 dip. Post-run A1 indicated 3.6975 V. Physical rail check outstanding before further operation. No Recharge. SD not independently reviewed. See PROJECT_NOTES for hourly results.
+- Active captures/purge-adc-20270101-023535.txt COM11 PID 8992 child 2040 until ~16:35:35. Authorized post-run snapshot through 14:54:11. Final read authorized after capture completion. No polling.
+
+## Jan 1 - earlier diagnostic checkpoints
+- Authorized interim snapshot 11:36:38 confirmed start 02:40:06, nominal expiry 14:40:06. Owner reports no warnings. Both capture PIDs verified. 15 isolated chamber jumps, ADC voltage excursions on either channel, zero Wire errors. Elevated A1 not independently verified; recommend stopping pending check. Final read authorized after completion, no further interim reads without permission.
+- Controller COM11 E8:F6:0A:D7:15:A4, captures/purge-adc-20270101-023535.txt, PID 8992 (Python child 2040), 02:35:35 to ~16:35:35 local, passive no reset. One authorized baseline read complete; final read authorized after completion, no polling. Owner confirmed awake operator for 12 h. AC off at baseline. Confirm idle, Engine Heat disarmed and dry open path before supervised local run. No Recharge.
+- 61 valid NTC lines, no flagged samples or Wire errors. A1 indicated 3.323-3.404 V, not independent supply measurement. SD after flash unverified.
+
+- 02:38 owner reported AC on, Idle, Heat disarmed, setup confirmed. Additional authorized snapshot 02:38:20-02:39:20: A1 median 3.682 V vs USB 3.362 V. Unexpected on nominal 3.3 V rail; hold Purge pending independent verification. No new run confirmed. Final read still authorized after completion.
+
+- 02:41 owner confirmed Purge started around 02:40 and plans rail check after run. Treat as active until confirmed otherwise. Exact start, duration setting and outputs not independently verified. Recommended STOP CYCLE and AC off pending rail verification. Capture left untouched.
+
+## Jan 1 - controller diagnostics flashed
+- Controller only: controller-8di8ro-sim7080 COM11 verified, 4dfe77b pushed and tagged flash-controller-2027-01-01-2, upload hash verified. Panel remains 1d45eb1. AC off, panel USB disconnected, modem unpowered at upload. Next: separately authorize passive capture and read to check NTC output. Boot, SD and live diagnostics not yet verified on this revision.
+
+## Jan 1 - before diagnostic flash: Purge and capture stopped
 - Final read confirmed 01:04:37-02:28:45 S01 USER_STOP. Owner confirmed Idle, pump off, unit AC off, panel USB disconnected, modem unpowered. Controller COM11 MAC verified. Authorized capture stop at 02:32:31; PIDs 13444 and 7004 exited. No active capture. Installed firmware remains 1d45eb1.
 - Prepared unflashed 8DI-8RO NTC diagnostics (paired ADC counts, volts, timing and validity in USB/SD text). 12 focused sensor checks and controller-8di8ro-sim7080 build passed. No live verification. Before a future approved controller flash, arrange capture release separately and recheck isolation including relay-board modem power. No unattended run or Recharge.
 - Account for possible pump warming in final analysis. Separate gradual temperature trends and cross-sensor offsets from isolated chamber jumps relative to adjacent NTC readings.

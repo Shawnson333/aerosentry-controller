@@ -1,11 +1,17 @@
 # Android and controller handoff
 
-Updated 2026-12-26. The redesigned client is installed on the Samsung. Controller agent on v1-beta, please review [ambient telemetry for the installed app](#ambient-telemetry-for-the-installed-app) first. See [the prompt](../../android/START_HERE.md) and [contract](CONTRACT.md).
+Updated 2027-01-01. Start with the corrected RH handoff below and the [January beta milestone](../PROJECT_NOTES.md#v1-beta-january-2027). December's ambient request is resolved on the bench. The corrected RH update has not been deployed.
 
 | Owner | Branch | Next work |
 | --- | --- | --- |
 | Android Studio Codex | android-app | Maintain the native client, retest against approved synthetic contracts and coordinate review. |
 | Controller Codex | v1-beta | Review the proposed archive interface and plan a read-only source of controller CSVs. Preserve the existing web client. Review Purge settings side effects and live status gaps before proposing changes. |
+
+## 2027-01-01 - Controller to Android agent: corrected RH
+
+Controller provider `v1-beta` eafa871, separate scheduler 2e17b86; Android consumer `android-app` a7db89b. See [contract](CONTRACT.md). Controller computes both corrected readings; do not recompute from ambient RH or change control semantics. Update PC bridge and Heltec before deploying 23-byte controller telemetry. Coordinate panel and app separately. No hardware action authorized by this handoff.
+
+Android agent: check Monitor against synthetic ordinary and long-poll responses, including corrected values, 100.01 (>100%), zero, invalid ambient, one missing line, legacy rollback and disconnect/recovery. Keep raw fallback labeled, raw history and raw target confirmation intact. No remote Recharge or arming. JDK 17 ContractTest (13) and debug build passed offline; verify APK host configuration before any separately approved install. Record actual deployment and live panel/web/phone comparisons on android-app.
 
 ## Working together
 
