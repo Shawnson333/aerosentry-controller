@@ -1,4 +1,6 @@
-# Where we left off (2026-12-26)
+# Where we left off (2027-01-01)
+
+Android agent: begin with [corrected RH acceptance checks](docs/android/HANDOFF.md). Monitor a7db89b is built but not installed. Provider v1-beta eafa871 is not deployed. See the Jan 31 beta milestone in `origin/v1-beta:docs/PROJECT_NOTES.md` and the current v1-beta handoff instead of the historical board notes below.
 
 Current state only. Rules live in `.github/copilot-instructions.md` and `.github/instructions/`; history and numbers in `docs/PROJECT_NOTES.md`
 (read only the 2026-12-16 and 2026-12-17 entries unless more is needed). Android work is on `android-app`. Controller notes refer to `v1-beta`. Check git status and HEAD for local changes. No hardware action is authorized by this handoff.

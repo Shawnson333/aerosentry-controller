@@ -1,11 +1,20 @@
 # Android and controller handoff
 
-Updated 2026-12-26. The redesigned client is installed on the Samsung. Controller agent on v1-beta, please review [ambient telemetry for the installed app](#ambient-telemetry-for-the-installed-app) first. See [the prompt](../../android/START_HERE.md) and [contract](CONTRACT.md).
+Updated 2027-01-01. Android agent: start here. December's ambient request was verified on the bench. Corrected line RH is a separate update and is not installed. See [contract](CONTRACT.md) and the January milestone in `origin/v1-beta:docs/PROJECT_NOTES.md`.
 
 | Owner | Branch | Next work |
 | --- | --- | --- |
 | Android Studio Codex | android-app | Maintain the native client, retest against approved synthetic contracts and coordinate review. |
 | Controller Codex | v1-beta | Review the proposed archive interface and plan a read-only source of controller CSVs. Preserve the existing web client. Review Purge settings side effects and live status gaps before proposing changes. |
+
+## 2027-01-01 - Monitor RH at ambient, pending deployment
+
+Android `android-app` a7db89b consumes controller `v1-beta` eafa871. The 100 ms scheduler in 2e17b86 does not change the app contract. JDK 17 ContractTest (13) and debug APK build passed offline. No install or live check. Target Jan 31, not clearance for aircraft use.
+
+1. Fetch origin, confirm `android-app` and preserve local edits. The controller owns the correction. Do not calculate it from ambient RH or apply it twice. Keep raw history, target controls and remote command restrictions intact.
+2. Verify Monitor with fake ordinary and long-poll status. With valid line and ambient flags, numeric raw readings and ambient temperature, add `"toAtAmbient":13.4,"fromAtAmbient":100.01` and expect `13.4 % RH` and `>100% RH` at ambient. Exercise zero, missing or invalid fields, disconnect, recovery and legacy rollback. Confirm fallback is labeled raw and stale corrected values disappear.
+3. Check small-screen layout and large text. Use JDK 17 and the Gradle wrapper from `android/`. The default debug build does not prove private HTTP connectivity; follow [README](../../android/README.md) for the approved private host setting. Never commit the host or APK. Preserve signing and app data.
+4. Wait for explicit approval before installing or contacting hardware. Confirm updated PC bridge, Heltec, controller and panel are deployed first. Compare the phone with panel and web at stable readings, including warmed air; allow display rounding and update delay. Do not send control commands as part of a display check. Record actual results and remaining gaps here.
 
 ## Working together
 

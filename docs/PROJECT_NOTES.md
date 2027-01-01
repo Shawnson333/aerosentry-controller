@@ -1538,3 +1538,7 @@ Moved equipment and replies to Setup. Manual and automatic dryer pages edit timi
 Prepared the android-app branch for the next phone update. The user reported normal operation after the polling fix. The Samsung still has that earlier build. The redesigned app adds offline Compose previews, dedicated manual and automatic dryer setup, independent stop states and a simpler Monitor. The bridge still needs valid ambient telemetry for live temperature and RH.
 
 The last offline run passed 17 checks and the idle and active Monitor previews rendered. No new tests, installation or hardware activity during this handoff. Preserve the HTTP host build flag and app data on the next update. Verify the installed package before any separately authorized live check.
+
+## 2027-01-01 Android Monitor humidity at ambient temperature
+
+Monitor prefers corrected line percentages, labels legacy raw values and shows >100% for supersaturation. No control or history changes. Offline JDK 17 ContractTest (13 passed) and debug build only; no phone install or hardware verification.
